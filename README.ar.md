@@ -1,0 +1,117 @@
+# لوحة الإخفاء والأثر — Cloak Panel
+
+لوحة محلية للإخفاء ومحو الأثر على جهاز Parrot OS شخصي. واجهة ثنائية اللغة —
+العربية (RTL، افتراضية) والإنجليزية — مع مفتاح تبديل داخل التطبيق، وواجهة API
+على loopback فقط، وبلا أي تتبّع أو إرسال بيانات.
+
+- **الإصدار:** 1.0.0
+- **المؤلف:** Dev313station
+- **الترخيص:** [MIT](LICENSE)
+- **English:** [README.md](README.md)
+
+> استخدمها فقط على أنظمة وشبكات تملكها أو لديك إذن كتابي باختبارها. «محو الأثر»
+> أداة تُنتج دليلاً للعمل المخبري المصرّح به، وليست وعداً بمحوٍ جنائي نهائي.
+
+## ما الذي تتحكّم به اللوحة؟
+
+| الوحدة | ما تفعله | الأدوات |
+|---|---|---|
+| WireGuard + kill-switch | تشغيل/إيقاف أنفاق `wg-quick`، وجدار kill-switch بـ nftables (`inet cloak_killswitch`) | `wg`، `wg-quick`، `nft` |
+| الإخفاء (AnonSurf/Tor) | تشغيل/إيقاف AnonSurf، حالة Tor وproxychains، ورفض العمل مع WireGuard | `anonsurf`، `tor`، `proxychains` |
+| الهوية (MAC) | سياسة عشوائية العناوين لكل اتصال وتغيير يدوي | `nmcli`، `macchanger` |
+| DNS مشفّر | تشغيل dnscrypt-proxy مع نسخة احتياطية من `/etc/resolv.conf` وrollback | `dnscrypt-proxy` |
+| المتصفحات + firejail | كشف Firefox / Mullvad / Tor Browser، التحقق من ملفات العزل، ومعاينة أمر التشغيل | `firejail` |
+| فحص الانكشاف | تسعة فحوصات موزونة + فحص IP اختياري صريح (`ipinfo.io`) | — |
+| محو الأثر | فحص → خطة → **موافقة بشرية** → تنظيف → دليل قبل/بعد | `journalctl`، `shred`، `fstrim` |
+| جلسة بلا أثر | مساحة tmpfs في الذاكرة، معاينة تشغيل المتصفح، ومحو عند الإيقاف | `mount`، `systemd-run` |
+| التحقق بعد الجلسة | إعادة فحص البقايا بعد الجلسة أو بعد التنظيف | — |
+| الخدمات والتحديثات | قائمة بيضاء لـ `systemctl` وفحص تحديثات قراءة فقط | `systemctl`، `apt` |
+
+## المعمار
+
+- **الخلفية** — Python 3.11+ / FastAPI / uvicorn / SQLite (stdlib). تعمل
+  بصلاحية root لأنها تدير الجدار وDNS وMAC والـ mount وjournald؛ وكل أمر خارجي
+  يُنفَّذ كـ argv بلا shell (`app/exec_safe.py`).
+  - `GET /api/health` → `{ok, app, version, time}` (عام).
+  - بقية النقاط تتطلب `Authorization: Bearer <token>` أو `X-CP-Token`.
+  - التوكن في `/etc/cloak-panel/token` (صلاحية 600، root فقط).
+- **الواجهة** — React 18 + TypeScript + Vite 6 + Tailwind v4 + TanStack Query.
+  الصفحات: نظرة عامة، WireGuard، الإخفاء، الهوية، DNS، المتصفحات، الانكشاف،
+  محو الأثر، الجلسة، الخدمات، التحديثات، الدليل. العربية افتراضية والإنجليزية
+  بمفتاح تبديل (`localStorage.cp_lang`، `localStorage.cp_token`).
+- **التخزين** — `/var/lib/cloak-panel/panel.db` (سلسلة تدقيق hash-chained،
+  الموافقات، الدليل)، `/var/lib/cloak-panel/evidence/<run_id>/`، مساحات الجلسات
+  تحت `/var/lib/cloak-panel/sessions/`، و`updates.json`.
+- **ترويسات الأمان** — CSP و`X-Frame-Options: DENY` و`nosniff` و
+  `Referrer-Policy: no-referrer` و`Permissions-Policy` على كل استجابة.
+
+## محو الأثر: الموافقة البشرية إلزامية
+
+1. **الفحص** (`GET /api/trace/scan`) يسرد الفئات وحجم البقايا دون أي تغيير.
+2. **الخطة** (`POST /api/trace/plan`) صالحة 30 دقيقة.
+3. **الموافقة** (`POST /api/trace/approve`) للفئتين المقيّدتين `journal` و
+   `system_logs` تتطلب كتابة العبارة الحرفية `CLEAN-SYSTEM-LOGS`. الموافقة
+   أحادية الاستخدام، مرتبطة بـ `(run_id, category)`، وتنتهي بعد 15 دقيقة.
+4. **التنفيذ** (`POST /api/trace/run`) ينظّف الفئات المختارة فقط. كل جولة تكتب
+   `before.json` و`after.json` (المسارات والأحجام وSHA-256) في
+   `/var/lib/cloak-panel/evidence/<run_id>/` وتسجّل بصماتهما في `panel.db`.
+5. **التحقق** (`GET /api/trace/verify`) يعيد فحص البقايا.
+
+المسارات المحمية التي **لا يمسّها** المحو أبداً تشمل حالة ودليل اللوحتين
+(`/var/log/defense-panel`، `/var/lib/defense-panel`، `/var/log/cloak-panel`،
+`/var/lib/cloak-panel`، `/opt/cloak-panel`، `/etc/cloak-panel` ونظيراتها للوحة
+الرصد). كل إجراء يُضاف إلى سجل التدقيق المتسلسل.
+
+## الضمانات والحدود
+
+- **kill-switch** جدول `inet cloak_killswitch` فقط، ويستثني `lo` وواجهة النفق
+  وDHCP وواجهات/شبكات المختبر (`aitools-lab`، `vboxnet`، `virbr`، `docker`،
+  `podman`، `10.90.0.0/24`، `192.168.56.0/24`).
+- **تعارض متبادل:** لا يعمل AnonSurf مع WireGuard نشط (والعكس)، ولا يُفعَّل DNS
+  المشفّر مع AnonSurf نشط.
+- **WireGuard:** لا تُعاد المفاتيح الخاصة أو preshared عبر API. وإذا فشل
+  kill-switch بعد `wg-quick up` يُلغى النفق تلقائياً.
+- **المتصفحات** لا تُشغَّل من الـ API إطلاقاً — تعرض اللوحة الأمر فقط.
+- **DNS** يحفظ نسخة احتياطية (`/var/lib/cloak-panel/resolv.conf.bak`) قبل تغيير
+  `/etc/resolv.conf` ويستعيدها عند الفشل أو التعطيل.
+- اللوحة لا تشفّر القرص أو swap، ولا ترقّي الحزم، والقرص غير المشفّر يعني أن
+  البيانات «الممحوة» قد تبقى قابلة للاسترجاع. اللوحة تقلّل الآثار وتُنتج دليلاً،
+  ولا تعِد بمحوٍ مضمون.
+
+## التنصيب (يحتاج sudo)
+
+```bash
+cd frontend && npm install && npm run build && cd ..   # بناء الواجهة مرة واحدة
+sudo bash install/install.sh --phase 10                # الأدوات وملفات firejail وproxychains → Tor
+sudo bash install/install.sh --phase 70                # الخلفية + venv + توكن API
+sudo bash install/install.sh --phase 80                # الواجهة + API على 127.0.0.1:8788 + CLI + أيقونة KDE
+sudo bash install/install.sh --phase 85                # فحص التحديثات اليومي (تنبيه فقط)
+sudo bash install/install.sh --phase 90                # تحقق شامل قراءة فقط
+# أو كل المراحل: sudo bash install/install.sh --all
+```
+
+- التوكن: `sudo cat /etc/cloak-panel/token`، ثم افتح `http://127.0.0.1:8788`
+  واكتبه مرة واحدة في صفحة الدخول (أو `cloak-panel open`).
+- CLI: `cloak-panel open|status|start|stop|restart|logs|update-check|token`.
+- كل مرحلة تسجّل ما أضافته في `install/manifests/<phase>.manifest`.
+- إزالة التنصيب: `sudo bash install/uninstall.sh` (يبقي `/var/lib/cloak-panel`؛
+  و`PURGE_STATE=1` يحذف التدقيق والدليل أيضاً).
+
+## تنبيه تحديث اللوحة
+
+`GET /api/updates` (والمؤقّت اليومي `cloak-panel-updates.timer` عند 09:15)
+يفحص حزم الأدوات وآخر إصدار منشور في GitHub **قراءة فقط** عبر `curl`. أوقف
+فحص GitHub بـ `CP_PANEL_UPDATE_CHECK=0`. الترقية يدوية دائماً: `git pull` ثم
+المراحل `70` و`80` و`90`.
+
+## التطوير
+
+```bash
+make lint-sh      # bash -n على install/*.sh + py_compile install/patcher.py
+make lint-i18n    # بوابة اللغة للواجهة
+make test         # pytest للخلفية (وحدات + فحوص ثابتة للتنصيب)
+make bundle       # tarball + sha256 في dist/
+make verify       # كل ما سبق
+```
+
+راجع [CONTRIBUTING.md](CONTRIBUTING.md) و[SECURITY.md](SECURITY.md).

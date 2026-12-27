@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# cloak-panel: open and control the local Cloak Panel (127.0.0.1:8788)
+#   cloak-panel open          # open the dashboard in the browser
+#   cloak-panel status        # panel unit + API health + helper services
+#   cloak-panel start|stop|restart   # panel API unit only (needs sudo)
+#   cloak-panel logs          # recent journal of the panel unit
+#   cloak-panel update-check  # run the update watch now (needs sudo)
+#   cloak-panel token         # show the API token (root) or where to read it
+set -uo pipefail
+
+URL="http://127.0.0.1:8788"
+UNITS="cloak-panel-api"
+TOOLS="tor dnscrypt-proxy"
+TOKEN_FILE="/etc/cloak-panel/token"
+
+usage() {
+  cat <<'EOF'
+cloak-panel — لوحة الإخفاء والأثر
+
+  cloak-panel open            فتح اللوحة في المتصفح
+  cloak-panel status          حالة خدمة اللوحة + API + الخدمات المساعدة
+  cloak-panel start           تشغيل خدمة اللوحة (sudo)
+  cloak-panel stop            إيقاف خدمة اللوحة (sudo)
+  cloak-panel restart         إعادة تشغيل خدمة اللوحة (sudo)
+  cloak-panel logs            آخر سجلات خدمة اللوحة
+  cloak-panel update-check    تشغيل فحص التحديثات الآن (sudo)
+  cloak-panel token           إظهار توكن الدخول (root) أو مكان قراءته
+EOF
+}
+
+cmd="${1:-open}"
+case "$cmd" in
+  -h|--help|help) usage ;;
+  open)
+    if command -v xdg-open >/dev/null 2>&1; then
+      xdg-open "$URL" >/dev/null 2>&1 &
+      echo "opening $URL"
+    else
+      echo "$URL"
+    fi
+    ;;
+  status)
+    if curl -fsS -m 3 "$URL/api/health" >/dev/null 2>&1; then
+      echo "API   : up ($URL)"
+    else
+      echo "API   : down ($URL)"
+    fi
+    for u in $UNITS $TOOLS; do
+      state="$(systemctl is-active "$u" 2>/dev/null || true)"
+      printf '%-24s %s\n' "$u" "${state:-unknown}"
+    done
+    if [ -f /var/lib/cloak-panel/updates.json ]; then
+      echo "--- updates.json"
+      head -c 400 /var/lib/cloak-panel/updates.json; echo
+    fi
+    ;;
+  start|stop|restart)
+    if [ "$(id -u)" -ne 0 ]; then
+      echo "needs root: sudo cloak-panel $cmd" >&2
+      exit 1
+    fi
+    rc=0
+    for u in $UNITS; do
+      systemctl "$cmd" "$u" || rc=1
+    done
+    for u in $UNITS; do
+      systemctl is-active --quiet "$u" || rc=1
+    done
+    exit "$rc"
+    ;;
+  logs)
+    journalctl -u cloak-panel-api -n 60 --no-pager
+    ;;
+  update-check)
+    if [ "$(id -u)" -ne 0 ]; then
+      echo "needs root: sudo cloak-panel update-check" >&2
+      exit 1
+    fi
+    systemctl start cloak-panel-updates.service
+    journalctl -u cloak-panel-updates.service -n 20 --no-pager
+    ;;
+  token)
+    if [ "$(id -u)" -eq 0 ]; then
+      cat "$TOKEN_FILE"
+    else
+      echo "token file: $TOKEN_FILE (read with: sudo cat $TOKEN_FILE)"
+    fi
+    ;;
+  *)
+    echo "unknown command: $cmd" >&2
+    usage
+    exit 2
+    ;;
+esac

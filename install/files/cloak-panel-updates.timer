@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Cloak Panel update watch (09:15)
+
+[Timer]
+OnCalendar=*-*-* 09:15:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

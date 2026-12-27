@@ -1,0 +1,24 @@
+[Unit]
+Description=Cloak Panel API + web UI (127.0.0.1:8788)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/cloak-panel/backend
+Environment=PYTHONUNBUFFERED=1
+Environment=CP_HOST=127.0.0.1
+Environment=CP_PORT=8788
+EnvironmentFile=-/etc/cloak-panel/api.env
+ExecStart=/opt/cloak-panel/venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8788
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+# Sandboxing is intentionally minimal here: the panel manages host state by
+# design (nftables kill-switch, WireGuard, MAC, /etc/resolv.conf, tmpfs sessions
+# under /var/lib/cloak-panel/sessions, and the approval-gated trace eraser).
+# ProtectSystem/ProtectHome/PrivateTmp would silently break those operations.
+
+[Install]
+WantedBy=multi-user.target

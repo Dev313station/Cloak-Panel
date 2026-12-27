@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Cloak Panel
+Name[ar]=لوحة الإخفاء والأثر
+Comment=Local concealment and trace-erasure dashboard (127.0.0.1:8788)
+Comment[ar]=لوحة محلية للإخفاء ومحو الأثر
+Exec=/usr/local/bin/cloak-panel open
+Icon=security-high
+Terminal=false
+Categories=System;Security;
+Keywords=privacy;cloak;wireguard;tor;anonsurf;firejail;trace;
