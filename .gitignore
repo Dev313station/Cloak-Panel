@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+backend/.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+dist/
+*.tar.gz
+*.sha256
+install/backup/
+install/manifests/
+.PLAN_TMP*
