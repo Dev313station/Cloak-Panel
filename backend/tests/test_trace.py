@@ -1,4 +1,5 @@
 import json
+import os
 import time
 from pathlib import Path
 
@@ -15,6 +16,7 @@ def _home(tmp_path, monkeypatch):
     (home / ".local/share/recently-used.xbel").write_text("<xbel/>", encoding="utf-8")
     (home / ".mozilla/firefox/abc.default/cache2/entry").write_bytes(b"cache-bytes")
     monkeypatch.setenv("CP_HOME", str(home))
+    monkeypatch.setattr(trace, "_temp_uid", lambda: os.getuid())
     monkeypatch.setattr(trace, "TMP_DIRS", (str(tmp_path / "tmp"),))
     (tmp_path / "tmp").mkdir()
     (tmp_path / "tmp" / "note.txt").write_text("temp", encoding="utf-8")
