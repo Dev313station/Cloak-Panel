@@ -91,6 +91,7 @@ export interface AnonymityPayload {
   wireguard_active: boolean
   wireguard_interfaces: string[]
   killswitch_active: boolean
+  dnscrypt_active: boolean
 }
 
 export interface MacInterface {
@@ -408,6 +409,38 @@ export interface NotificationItem {
 export interface NotificationsPayload {
   unread: number
   items: NotificationItem[]
+}
+
+export type CompatState = 'active' | 'inactive' | 'ready' | 'unavailable'
+
+export interface CompatLayer {
+  id: string
+  label: string
+  summary: string
+  tip: string
+  page: string
+  state: CompatState
+  active: boolean
+  detail: string
+  conflicts_with: string[]
+  compatible_with: string[]
+}
+
+export interface ActiveConflict {
+  id: string
+  severity: NoticeSeverity
+  title: string
+  detail: string
+  fix: string
+  page: string
+  action: NoticeAction | null
+}
+
+export interface CompatibilityPayload {
+  time: string
+  lang: string
+  layers: CompatLayer[]
+  active_conflicts: ActiveConflict[]
 }
 
 export interface ToolRow {

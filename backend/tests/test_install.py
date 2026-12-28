@@ -293,6 +293,14 @@ def test_verify_checks_advisor_and_notifications_read_only():
     assert "/api/notifications/read" not in text
 
 
+def test_verify_checks_compatibility_read_only():
+    text = (INSTALL / "90-verify.sh").read_text(encoding="utf-8")
+    assert 'expect "compatibility API requires token (401)" 401 code_noauth /api/compatibility' in text
+    assert 'expect "compatibility API with token (200)" 200 code_auth /api/compatibility' in text
+    assert 'has "compatibility API returns layers" \'"layers"\' api_get /api/compatibility' in text
+    assert "/api/compatibility/" not in text
+
+
 def test_verify_checks_ownership_and_modes():
     text = (INSTALL / "90-verify.sh").read_text(encoding="utf-8")
     assert 'okf "state dir mode 700" mode_is "$STATE_DIR" 700' in text

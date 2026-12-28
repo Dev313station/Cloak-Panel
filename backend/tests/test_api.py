@@ -28,7 +28,7 @@ def test_security_headers_present():
 @pytest.mark.parametrize("path", [
     "/api/overview", "/api/wireguard", "/api/anonymity", "/api/mac", "/api/dns",
     "/api/browsers", "/api/opsec", "/api/trace/scan", "/api/session", "/api/services",
-    "/api/updates", "/api/audit", "/api/advisor", "/api/notifications",
+    "/api/updates", "/api/audit", "/api/advisor", "/api/notifications", "/api/compatibility",
 ])
 def test_protected_endpoints_require_token(path):
     assert client.get(path).status_code == 401
@@ -66,11 +66,42 @@ def test_wireguard_and_anonymity_layer_payloads(token_headers, monkeypatch):
     monkeypatch.setattr(anonymity, "anonsurf_status", lambda: {"installed": True, "anonsurf": True, "tor": True})
     monkeypatch.setattr(anonymity, "proxychains_status", lambda: {"installed": True})
     monkeypatch.setattr(killswitch, "status", lambda: {"active": True, "wg_iface": "wg0"})
+    monkeypatch.setattr(dns, "status", lambda: {"service_active": True})
     wg = client.get("/api/wireguard", headers=token_headers).json()
     assert wg["anonymity"] == {"anonsurf": True, "tor": True}
     an = client.get("/api/anonymity", headers=token_headers).json()
     assert an["wireguard_interfaces"] == ["wg0"]
     assert an["killswitch_active"] is True
+    assert an["dnscrypt_active"] is True
+
+
+def test_compatibility_endpoint(token_headers, monkeypatch):
+    from app import advisor, browsers, mac, session
+    monkeypatch.setattr(wireguard, "status", lambda: {"available": True, "active": False, "interfaces": []})
+    monkeypatch.setattr(killswitch, "status", lambda: {"active": False})
+    monkeypatch.setattr(anonymity, "anonsurf_status", lambda: {"installed": True, "anonsurf": False, "tor": False})
+    monkeypatch.setattr(anonymity, "proxychains_status", lambda: {"installed": True})
+    monkeypatch.setattr(dns, "status", lambda: {"dnscrypt_installed": True, "service_active": False, "resolv_nameservers": []})
+    monkeypatch.setattr(mac, "info", lambda refresh=False: {"interfaces": [], "connections": []})
+    monkeypatch.setattr(browsers, "detect", lambda: [])
+    monkeypatch.setattr(session, "current", lambda: {"active": False})
+    monkeypatch.setattr(advisor, "notices", lambda assessment=None: [])
+    r = client.get("/api/compatibility", headers=token_headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["layers"]) == 8
+    assert body["active_conflicts"] == []
+    en = client.get("/api/compatibility", headers={**token_headers, "Accept-Language": "en"}).json()
+    assert next(x for x in en["layers"] if x["id"] == "wireguard")["label"] == "WireGuard"
+    assert en["layers"] != body["layers"]
+
+
+def test_anonsurf_start_dnscrypt_conflict_409(token_headers, monkeypatch):
+    monkeypatch.setattr(anonymity, "start_anonsurf",
+                        lambda lang="ar": {"ok": False, "conflict": "dnscrypt", "detail": "x"})
+    r = client.post("/api/anonymity/anonsurf/start", headers=token_headers)
+    assert r.status_code == 409
+    assert r.json()["detail"]
 
 
 def test_services_includes_layers(token_headers, monkeypatch):

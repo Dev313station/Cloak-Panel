@@ -12,8 +12,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (advisor, anonymity, browsers, config, db, dns, exec_safe, i18n, killswitch, mac,
-               opsec, services, session, trace, updates, version, wireguard)
+from . import (advisor, anonymity, browsers, compatibility, config, db, dns, exec_safe, i18n,
+               killswitch, mac, opsec, services, session, trace, updates, version, wireguard)
 
 log = logging.getLogger("api")
 
@@ -29,6 +29,7 @@ _ERROR_AR = {
     "session_active": "توجد جلسة نشطة — أوقفها أولاً",
     "no_session": "لا توجد جلسة نشطة",
     "conflict": "تعارض مع أداة أخرى نشطة",
+    "dnscrypt": "DNS المشفّر (dnscrypt-proxy) نشط — أوقفه قبل تشغيل AnonSurf",
     "invalid": "اسم غير صالح",
 }
 
@@ -107,7 +108,7 @@ def _fail(res: dict[str, Any], lang: str, status: int | None = None) -> HTTPExce
     if status is None:
         if code in ("approval_required", "confirm_mismatch"):
             status = 403
-        elif code in ("session_active", "conflict", "wireguard", "anonsurf", "killswitch"):
+        elif code in ("session_active", "conflict", "wireguard", "anonsurf", "killswitch", "dnscrypt"):
             status = 409
         elif code in ("plan_expired", "no_categories", "unknown_category", "not_restricted", "invalid"):
             status = 422
@@ -228,7 +229,8 @@ def anonymity_get() -> dict[str, Any]:
     return {"anonsurf": anonymity.anonsurf_status(), "proxychains": anonymity.proxychains_status(),
             "wireguard_active": wg["active"],
             "wireguard_interfaces": [i["name"] for i in wg.get("interfaces", [])],
-            "killswitch_active": bool(killswitch.status().get("active"))}
+            "killswitch_active": bool(killswitch.status().get("active")),
+            "dnscrypt_active": bool(dns.status().get("service_active"))}
 
 
 @app.post("/api/anonymity/anonsurf/{action}", dependencies=[Depends(require_token)])
@@ -476,6 +478,11 @@ def updates_refresh() -> dict[str, Any]:
 
 
 # ---------------- advisor / notifications ----------------
+
+@app.get("/api/compatibility", dependencies=[Depends(require_token)])
+def compatibility_get(lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
+    return compatibility.payload(lang)
+
 
 @app.get("/api/advisor", dependencies=[Depends(require_token)])
 def advisor_get(lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:

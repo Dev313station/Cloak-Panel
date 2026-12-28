@@ -28,6 +28,7 @@ in-app toggle, loopback-only API, no telemetry.
 | No-trace session | tmpfs workspace in RAM, browser launch preview, wipe on stop | `mount`, `systemd-run` |
 | Post-session verification | Re-scans residue after a session or a cleaning run | — |
 | Services / Updates | Fixed allow-list `systemctl` start/stop/restart and read-only update watch | `systemctl`, `apt` |
+| Compatibility | One card per layer (how it works, live state, compatible/conflicts), a compatibility matrix, and active conflicts with confirmed fix buttons (`/api/compatibility`) | — |
 
 ## Architecture
 
@@ -41,8 +42,8 @@ in-app toggle, loopback-only API, no telemetry.
   - Token lives in `/etc/cloak-panel/token` (mode 600, root only).
 - **Frontend** — React 18 + TypeScript + Vite 6 + Tailwind v4 + TanStack Query.
   Pages: Overview, WireGuard, Anonymity, Identity, DNS, Browsers, Exposure,
-  Trace, Session, Services, Advisor, Updates, Guide. Arabic default, English toggle
-  (`localStorage.cp_lang`, `localStorage.cp_token`).
+  Trace, Session, Services, Compatibility, Advisor, Updates, Guide. Arabic default,
+  English toggle (`localStorage.cp_lang`, `localStorage.cp_token`).
 - **Storage** — `/var/lib/cloak-panel/panel.db` (audit hash chain, approvals,
   evidence rows), `/var/lib/cloak-panel/evidence/<run_id>/`, session workspaces
   under `/var/lib/cloak-panel/sessions/`, and `updates.json`.
@@ -81,10 +82,12 @@ to the hash-chained audit log.
   bringing a tunnel down does **not** remove it — disable it manually or via
   the AnonSurf switch flow.
 - **Mutual exclusion:** AnonSurf cannot start while WireGuard is up (and vice
-  versa); the backend still refuses (`409` with `conflict`); the UI asks to
-  stop the other layer (and disable the kill-switch when switching to
-  AnonSurf) before starting. Encrypted DNS cannot be enabled while AnonSurf is
-  active.
+  versa), nor while the kill-switch or encrypted DNS (`dnscrypt-proxy`) is
+  active; the backend still refuses (`409` with `conflict`/`killswitch`/
+  `dnscrypt`); the UI asks to stop/disable whatever conflicts first, then
+  starts AnonSurf. Encrypted DNS cannot be enabled while AnonSurf is active.
+  The Compatibility tab (`/api/compatibility`) shows live states, the matrix
+  and active conflicts with confirmed one-click fixes.
 - **WireGuard:** private keys and preshared keys are never returned by the API.
   If the kill-switch fails after `wg-quick up`, the tunnel is rolled back.
 - **Browsers** are never launched by the API — the panel only previews the

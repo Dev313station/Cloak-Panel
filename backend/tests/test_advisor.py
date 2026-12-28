@@ -61,6 +61,18 @@ def test_dns_conflict_action(monkeypatch):
     assert notes["conflict.dns"]["action"]["path"] == "/api/services/dnscrypt-proxy/stop"
 
 
+def test_killswitch_conflict_with_anonsurf(monkeypatch):
+    _patch(monkeypatch, tor=True, ks=True)
+    notes = {n["id"]: n for n in advisor.notices()}
+    n = notes["conflict.killswitch"]
+    assert n["severity"] == "high"
+    assert n["page"] == "/wireguard"
+    assert n["action"]["path"] == "/api/wireguard/killswitch/off"
+    # no false positive when AnonSurf is off
+    _patch(monkeypatch, tor=False, ks=True)
+    assert "conflict.killswitch" not in {x["id"] for x in advisor.notices()}
+
+
 def test_stale_tunnel_and_standalone_killswitch(monkeypatch):
     _patch(monkeypatch, wg=["wg0"], wg_fresh=False)
     notes = {n["id"]: n for n in advisor.notices()}

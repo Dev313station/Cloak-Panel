@@ -2,7 +2,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { useQuery } from '@tanstack/react-query'
 import {
   ArrowUpCircle, BookOpen, Bot, Compass, Eraser, Eye, Fingerprint, Github, Globe2, Languages,
-  LayoutDashboard, LogOut, Network, Server, Shield, ShieldHalf, Timer,
+  Layers, LayoutDashboard, LogOut, Network, Server, Shield, ShieldHalf, Timer,
 } from 'lucide-react'
 import { api, clearToken } from '../api'
 import type { UpdatesPayload } from '../types'
@@ -21,6 +21,7 @@ const NAV = [
   { to: '/trace', label: 'محو الأثر', icon: Eraser, end: false, hint: 'مسح السجلات والملفات مع أدلة قبل/بعد' },
   { to: '/session', label: 'جلسة بلا أثر', icon: Timer, end: false, hint: 'مساحة tmpfs مؤقتة وتنظيف كامل' },
   { to: '/services', label: 'الخدمات', icon: Server, end: false, hint: 'حالة الخدمات الحقيقية والتحكم بها' },
+  { to: '/compatibility', label: 'التوافق', icon: Layers, end: false, hint: 'الطبقات وتعارضاتها وكيفية عملها' },
   { to: '/advisor', label: 'المساعد الذكي', icon: Bot, end: false, hint: 'ملاحظات وإجراءات مقترحة من حالة اللوحة' },
   { to: '/updates', label: 'التحديثات', icon: ArrowUpCircle, end: false, hint: 'حالة حزم الأدوات والتحديثات المتاحة' },
   { to: '/guide', label: 'الدليل', icon: BookOpen, end: false, hint: 'شرح الوحدات وحدود الأدوات' },

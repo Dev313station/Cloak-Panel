@@ -35,11 +35,11 @@ def anonsurf_status() -> dict[str, Any]:
 
 
 def can_start_anonymity(lang: str = "ar") -> tuple[bool, str, str]:
-    """Refuse AnonSurf while WireGuard or the kill-switch is active.
+    """Refuse AnonSurf while WireGuard, the kill-switch, or encrypted DNS is active.
 
     Returns (allowed, message, conflict_code).
     """
-    from . import killswitch, wireguard
+    from . import dns, killswitch, wireguard
     en = lang == "en"
     if wireguard.status().get("active"):
         msg = ("WireGuard is active — stop it before starting AnonSurf" if en
@@ -49,6 +49,10 @@ def can_start_anonymity(lang: str = "ar") -> tuple[bool, str, str]:
         msg = ("Kill-switch is active — disable it before starting AnonSurf" if en
                else "kill-switch نشط — عطّله قبل تشغيل AnonSurf")
         return False, msg, "killswitch"
+    if dns.service_active():
+        msg = ("Encrypted DNS (dnscrypt-proxy) is active — stop it before starting AnonSurf" if en
+               else "DNS المشفّر (dnscrypt-proxy) نشط — أوقفه قبل تشغيل AnonSurf")
+        return False, msg, "dnscrypt"
     return True, "", ""
 
 

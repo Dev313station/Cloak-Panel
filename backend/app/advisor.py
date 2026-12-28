@@ -90,6 +90,21 @@ def notices(assessment: dict[str, Any] | None = None) -> list[dict[str, Any]]:
                     "إيقاف dnscrypt-proxy الآن؟", "Stop dnscrypt-proxy now?"),
         ))
 
+    # 3b) AnonSurf + kill-switch together (kill-switch blocks Tor's outbound traffic)
+    if anon_active and ks_active:
+        out.append(_notice(
+            "conflict.killswitch", "high",
+            "AnonSurf و kill-switch معاً",
+            "AnonSurf and the kill-switch are both active",
+            "kill-switch يحجب كل الخروج غير المسموح، وTor يحتاج خروجاً — AnonSurf لن يعمل بشكل صحيح.",
+            "The kill-switch blocks all non-allowed outbound traffic and Tor needs outbound traffic — AnonSurf will not work properly.",
+            "عطّل kill-switch قبل استخدام AnonSurf.",
+            "Disable the kill-switch before using AnonSurf.",
+            "/wireguard",
+            _action("عطّل kill-switch", "Disable kill-switch", "/api/wireguard/killswitch/off",
+                    "تعطيل kill-switch الآن؟", "Disable the kill-switch now?"),
+        ))
+
     # 4) WireGuard tunnel registered but no recent handshake
     if wg_active and not wg_fresh:
         out.append(_notice(

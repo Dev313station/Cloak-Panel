@@ -38,7 +38,10 @@ seriously.
    never returned by the API.
 7. **Conflict guards** — WireGuard and AnonSurf are mutually exclusive (the API
    refuses with `409` and `conflict`; the UI confirms stopping the other layer
-   first), and encrypted DNS is refused while AnonSurf is running.
+   first), AnonSurf refuses to start while the kill-switch or encrypted DNS
+   (`dnscrypt-proxy`) is active (`409` with `killswitch` / `dnscrypt`), and
+   encrypted DNS is refused while AnonSurf is running. `GET /api/compatibility`
+   is read-only and lists the same conflicts (`conflict.*` notices).
 8. **Read-only update check** — no automatic downloads or upgrades; the GitHub
    call can be disabled with `CP_PANEL_UPDATE_CHECK=0`.
 9. **Audit log** — every state-changing action is appended to a hash-chained

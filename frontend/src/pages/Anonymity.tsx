@@ -36,6 +36,9 @@ export function AnonymityPage() {
   const ksOff = useMutation({
     mutationFn: () => api<{ ok: boolean }>('/api/wireguard/killswitch/off', { method: 'POST', body: JSON.stringify({}) }),
   })
+  const dnsOff = useMutation({
+    mutationFn: () => api<{ ok: boolean }>('/api/dns/disable', { method: 'POST', body: JSON.stringify({}) }),
+  })
 
   if (q.isLoading) return <Spinner />
   if (q.error || !q.data) return <ErrorBox message={q.error instanceof Error ? q.error.message : t('تعذّر جلب حالة الإخفاء')} />
@@ -55,12 +58,14 @@ export function AnonymityPage() {
     }
     const wgActive = d.wireguard_active
     const ksActive = d.killswitch_active
-    if (wgActive && ksActive) {
-      if (!window.confirm(t('إيقاف WireGuard وتعطيل kill-switch ثم تشغيل AnonSurf؟'))) return
-    } else if (wgActive) {
-      if (!window.confirm(t('سأوقف WireGuard أولاً ثم أشغّل AnonSurf. متابعة؟'))) return
-    } else if (ksActive) {
-      if (!window.confirm(t('kill-switch نشط. سأعطّله أولاً ثم أشغّل AnonSurf. متابعة؟'))) return
+    const dnsActive = d.dnscrypt_active
+    const stopNames = [
+      wgActive ? 'WireGuard' : '',
+      ksActive ? t('kill-switch') : '',
+      dnsActive ? t('DNS المشفّر') : '',
+    ].filter(Boolean)
+    if (stopNames.length > 0) {
+      if (!window.confirm(t('سأوقف أولاً: {names} ثم أشغّل AnonSurf. متابعة؟', { names: stopNames.join(' · ') }))) return
     } else if (!window.confirm(t('تشغيل AnonSurf؟ سيُوجَّه كل ترافيك الجهاز عبر Tor.'))) {
       return
     }
@@ -84,12 +89,22 @@ export function AnonymityPage() {
           return
         }
       }
+      if (dnsActive) {
+        try {
+          await dnsOff.mutateAsync()
+        } catch (e) {
+          setMsg({ ok: false, text: t('فشل تعطيل DNS المشفّر: {err}', { err: errText(e) }) })
+          return
+        }
+      }
       act.mutate('start')
     } finally {
       setSwitching(false)
       qc.invalidateQueries({ queryKey: ['anonymity'] })
       qc.invalidateQueries({ queryKey: ['overview'] })
       qc.invalidateQueries({ queryKey: ['wireguard'] })
+      qc.invalidateQueries({ queryKey: ['dns'] })
+      qc.invalidateQueries({ queryKey: ['compatibility'] })
     }
   }
 
@@ -107,6 +122,7 @@ export function AnonymityPage() {
         </Warn>
       )}
       {q.data.killswitch_active && <Warn>{t('تعارض: kill-switch نشط — عطّله قبل تشغيل AnonSurf')}</Warn>}
+      {q.data.dnscrypt_active && <Warn>{t('تعارض: DNS المشفّر (dnscrypt-proxy) نشط — أوقفه قبل تشغيل AnonSurf')}</Warn>}
 
       <Panel
         title={t('AnonSurf')}

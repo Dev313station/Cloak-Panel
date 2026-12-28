@@ -494,6 +494,26 @@ const EN: Record<string, string> = {
   'طبقات الإخفاء': "Concealment layers",
   'طبقات الإخفاء (ليست وحدات systemd)': "Concealment layers (not systemd units)",
   'افتح المساعد الذكي للملاحظات والإجراءات': "Open the smart assistant for notes and actions",
+  // Compatibility
+  'التوافق': "Compatibility",
+  'الطبقات وتعارضاتها وكيفية عملها': "Layers, their conflicts and how they work",
+  'مصفوفة التوافق': "Compatibility matrix",
+  'تعارضات نشطة الآن': "Active conflicts now",
+  'لا تعارضات نشطة — الطبقات النشطة متوافقة': "No active conflicts — active layers are compatible",
+  'الطبقة': "Layer",
+  'كيف تعمل': "How it works",
+  'ملاحظة': "Note",
+  'متوافق مع: {names}': "Compatible with: {names}",
+  'يتعارض مع: {names}': "Conflicts with: {names}",
+  '✓ متوافق': "✓ Compatible",
+  '✗ متعارض': "✗ Conflict",
+  'غير متاح': "Unavailable",
+  'kill-switch': "kill-switch",
+  'DNS المشفّر': "Encrypted DNS",
+  'تعارض: DNS المشفّر (dnscrypt-proxy) نشط — أوقفه قبل تشغيل AnonSurf': "Conflict: encrypted DNS (dnscrypt-proxy) is active — stop it before starting AnonSurf",
+  'سأوقف أولاً: {names} ثم أشغّل AnonSurf. متابعة؟': "I will stop first: {names}, then start AnonSurf. Continue?",
+  'فشل تعطيل DNS المشفّر: {err}': "Failed to disable encrypted DNS: {err}",
+  'اختر طبقة إخفاء واحدة في كل مرة — الأزواج المتعارضة موضّحة بالأحمر في المصفوفة.': "Pick one concealment layer at a time — incompatible pairs are marked in red in the matrix.",
 }
 
 export const EN_DICT: Record<string, string> = EN

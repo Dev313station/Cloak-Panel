@@ -112,6 +112,9 @@ has "advisor API returns notices list" '"notices"' api_get /api/advisor
 expect "notifications API requires token (401)" 401 code_noauth /api/notifications
 expect "notifications API with token (200)" 200 code_auth /api/notifications
 has "notifications API returns unread count" '"unread"' api_get /api/notifications
+expect "compatibility API requires token (401)" 401 code_noauth /api/compatibility
+expect "compatibility API with token (200)" 200 code_auth /api/compatibility
+has "compatibility API returns layers" '"layers"' api_get /api/compatibility
 has "audit API returns chain" '"chain"' api_get /api/audit
 has "audit chain intact" '"ok":true' api_get /api/audit
 

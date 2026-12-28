@@ -43,6 +43,22 @@ def test_start_conflicts_with_killswitch(fake_run, monkeypatch):
     assert not any(c["argv"] == ["anonsurf", "start"] for c in fake_run["calls"])
 
 
+def test_start_conflicts_with_dnscrypt(fake_run, monkeypatch):
+    from app import dns, killswitch, wireguard
+    monkeypatch.setattr(anonymity.shutil, "which", lambda b: "/usr/bin/anonsurf")
+    monkeypatch.setattr(wireguard, "status", lambda: {"active": False, "interfaces": []})
+    monkeypatch.setattr(killswitch, "status", lambda: {"active": False})
+    monkeypatch.setattr(dns, "service_active", lambda: True)
+    fake_run["set"](["anonsurf", "status"], (0, "AnonSurf: inactive\nTor: inactive\n", ""))
+    res = anonymity.start_anonsurf()
+    assert res["ok"] is False and res["conflict"] == "dnscrypt"
+    assert not any(c["argv"] == ["anonsurf", "start"] for c in fake_run["calls"])
+    allowed, msg, conflict = anonymity.can_start_anonymity("en")
+    assert allowed is False and conflict == "dnscrypt" and "dnscrypt" in msg
+    allowed_ar, msg_ar, conflict_ar = anonymity.can_start_anonymity("ar")
+    assert allowed_ar is False and conflict_ar == "dnscrypt" and "dnscrypt" in msg_ar
+
+
 def test_start_and_stop(fake_run, monkeypatch):
     from app import killswitch, wireguard
     monkeypatch.setattr(anonymity.shutil, "which", lambda b: "/usr/bin/anonsurf")
