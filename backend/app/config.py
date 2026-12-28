@@ -19,7 +19,7 @@ DNSCRYPT_TOML = Path(os.environ.get("CP_DNSCRYPT_TOML", "/etc/dnscrypt-proxy/dns
 RESOLV_CONF = Path(os.environ.get("CP_RESOLV_CONF", "/etc/resolv.conf"))
 NFT_STATE = Path(os.environ.get("CP_NFT_STATE", str(STATE_DIR / "killswitch.nft")))
 SESSIONS_DIR = Path(os.environ.get("CP_SESSIONS_DIR", str(STATE_DIR / "sessions")))
-DESK_USER = os.environ.get("CP_DESK_USER", "station313")
+DESK_USER = os.environ.get("CP_DESK_USER", "")
 
 HOST = os.environ.get("CP_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CP_PORT", "8788"))
