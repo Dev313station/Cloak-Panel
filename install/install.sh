@@ -10,7 +10,9 @@ PHASE=""
 ALL=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --phase) PHASE="${2:-}"; shift 2 ;;
+    --phase)
+      [ $# -ge 2 ] || fail "missing value for --phase (expected 10|70|80|85|90)"
+      PHASE="$2"; shift 2 ;;
     --all) ALL=1; shift ;;
     -h|--help)
       sed -n '2,4p' "$0"; exit 0 ;;

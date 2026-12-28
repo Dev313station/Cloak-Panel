@@ -89,10 +89,18 @@ def _targets(cat_id: str) -> list[str]:
 
 
 def _temp_uid() -> int | None:
+    """Desktop user's uid; falls back to the first regular login user (1000)."""
     try:
         import pwd
+    except ImportError:
+        return None
+    try:
         return pwd.getpwnam(config.DESK_USER).pw_uid
-    except (KeyError, ImportError):
+    except KeyError:
+        pass
+    try:
+        return pwd.getpwuid(1000).pw_uid
+    except KeyError:
         return None
 
 

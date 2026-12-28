@@ -36,3 +36,23 @@ def test_detect_and_preview(tmp_path, monkeypatch):
 
 def test_preview_unknown_browser():
     assert browsers.preview("netscape")["ok"] is False
+
+
+def test_home_dir_falls_back_to_uid_1000(monkeypatch):
+    monkeypatch.delenv("CP_HOME", raising=False)
+    monkeypatch.setattr(config, "DESK_USER", "no-such-user-xyz")
+
+    class Fake:
+        pw_dir = "/home/fallback"
+
+    def fake_getpwuid(uid):
+        if uid == 1000:
+            return Fake()
+        raise KeyError(uid)
+
+    def fake_getpwnam(name):
+        raise KeyError(name)
+
+    monkeypatch.setattr(browsers.pwd, "getpwnam", fake_getpwnam)
+    monkeypatch.setattr(browsers.pwd, "getpwuid", fake_getpwuid)
+    assert str(browsers.home_dir()) == "/home/fallback"

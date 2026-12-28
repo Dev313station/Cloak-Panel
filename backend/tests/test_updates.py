@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from app import config, updates, version
 
@@ -71,3 +72,12 @@ def test_current_state_defaults(monkeypatch, tmp_path):
     assert st["panel"]["current"] == version.VERSION
     assert st["upgradable_count"] == 0
     assert any(t["package"] == "wireguard-tools" for t in st["tools"])
+
+
+def test_every_tracked_package_is_installed_or_present_in_phase_10():
+    """The update watch and the installer package list must not drift apart."""
+    script = (Path(__file__).resolve().parents[2] / "install" / "10-tools.sh").read_text(encoding="utf-8")
+    for pkg in updates.TOOL_PACKAGES:
+        assert pkg in script, f"{pkg} is tracked by updates.py but phase 10 never installs it"
+    for pkg in ("nftables", "libimage-exiftool-perl", "network-manager"):
+        assert pkg in updates.TOOL_PACKAGES

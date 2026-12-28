@@ -151,3 +151,24 @@ def test_is_protected():
     assert trace._is_protected("/var/log/defense-panel/events.log") is True
     assert trace._is_protected("/var/lib/cloak-panel/panel.db") is True
     assert trace._is_protected("/home/station313/.bash_history") is False
+
+
+def test_temp_uid_falls_back_to_uid_1000(monkeypatch):
+    import pwd as _pwd
+
+    monkeypatch.setattr(config, "DESK_USER", "no-such-user-xyz")
+
+    class Fake:
+        pw_uid = 1000
+
+    def fake_getpwnam(name):
+        raise KeyError(name)
+
+    def fake_getpwuid(uid):
+        if uid == 1000:
+            return Fake()
+        raise KeyError(uid)
+
+    monkeypatch.setattr(_pwd, "getpwnam", fake_getpwnam)
+    monkeypatch.setattr(_pwd, "getpwuid", fake_getpwuid)
+    assert trace._temp_uid() == 1000

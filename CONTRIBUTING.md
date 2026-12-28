@@ -22,7 +22,7 @@ low-dependency style; please match it.
 
 ```bash
 cd backend
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest -q
 ```
 
@@ -42,7 +42,10 @@ npm run build
   `70` (backend, venv, token), `80` (UI, API unit, CLI, desktop entry),
   `85` (daily update watch), `90` (read-only verification).
 - Phase `90` must never toggle concealment layers, clean logs, or start/stop
-  services — only read and request read-only endpoints.
+  services — only read state. Its only POSTs are the two invalid probes
+  (`/api/trace/run`, `/api/trace/approve`) that must be rejected with `422`.
+- Manifests are written at runtime to
+  `/var/lib/cloak-panel/manifests/<phase>.manifest`, never into the checkout.
 - Any path added to the installer must match `backend/app/config.py`.
 
 ## Pull requests
@@ -50,4 +53,5 @@ npm run build
 - Keep commits focused and describe *why* in the message.
 - Run `make verify` before opening a PR; CI runs the same gates plus the
   frontend build.
-- Do not commit tokens, keys, evidence files, or `install/manifests/`.
+- Do not commit tokens, keys, evidence files, or runtime manifests
+  (`/var/lib/cloak-panel/manifests/`).

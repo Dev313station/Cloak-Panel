@@ -20,9 +20,10 @@ seriously.
 
 ## Design invariants (what should never break)
 
-1. **API authentication** — every endpoint except `GET /api/health` and the
-   static UI requires the token from `/etc/cloak-panel/token` (constant-time
-   comparison). The token file is mode 600, root only, and never logged.
+1. **API authentication** — every endpoint except `GET /api/health`,
+   `GET /api/meta`, and the static UI requires the token from
+   `/etc/cloak-panel/token` (constant-time comparison). The token file is
+   mode 600, root only, and never logged.
 2. **Trace eraser approval gate** — `journal` and `system_logs` require a valid
    plan and a single-use approval token bound to `(run_id, category)`, created
    only by typing the exact phrase `CLEAN-SYSTEM-LOGS`. Evidence

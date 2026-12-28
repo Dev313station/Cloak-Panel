@@ -32,7 +32,8 @@
 - **الخلفية** — Python 3.11+ / FastAPI / uvicorn / SQLite (stdlib). تعمل
   بصلاحية root لأنها تدير الجدار وDNS وMAC والـ mount وjournald؛ وكل أمر خارجي
   يُنفَّذ كـ argv بلا shell (`app/exec_safe.py`).
-  - `GET /api/health` → `{ok, app, version, time}` (عام).
+  - عام: `GET /api/health` → `{ok, app, version, time}` و`GET /api/meta`
+    (اسم التطبيق، الإصدار، روابط المستودع، عنوان الاستماع).
   - بقية النقاط تتطلب `Authorization: Bearer <token>` أو `X-CP-Token`.
   - التوكن في `/etc/cloak-panel/token` (صلاحية 600، root فقط).
 - **الواجهة** — React 18 + TypeScript + Vite 6 + Tailwind v4 + TanStack Query.
@@ -86,25 +87,35 @@ sudo bash install/install.sh --phase 10                # الأدوات وملف
 sudo bash install/install.sh --phase 70                # الخلفية + venv + توكن API
 sudo bash install/install.sh --phase 80                # الواجهة + API على 127.0.0.1:8788 + CLI + أيقونة KDE
 sudo bash install/install.sh --phase 85                # فحص التحديثات اليومي (تنبيه فقط)
-sudo bash install/install.sh --phase 90                # تحقق شامل قراءة فقط
+sudo bash install/install.sh --phase 90                # تحقق قراءة فقط (انظر الملاحظة)
 # أو كل المراحل: sudo bash install/install.sh --all
 ```
 
+- المرحلة 90 تقرأ الحالة فقط. طلبا POST الوحيدان فيها فحصان مقصودان
+  (`/api/trace/run` و`/api/trace/approve` بلا خطة) يجب أن يُرفضا بـ `422` ولا
+  يُنشئا شيئاً.
 - التوكن: `sudo cat /etc/cloak-panel/token`، ثم افتح `http://127.0.0.1:8788`
   واكتبه مرة واحدة في صفحة الدخول (أو `cloak-panel open`).
 - CLI: `cloak-panel open|status|start|stop|restart|logs|update-check|token`.
-- كل مرحلة تسجّل ما أضافته في `install/manifests/<phase>.manifest`.
+- كل مرحلة تسجّل ما أضافته في
+  `/var/lib/cloak-panel/manifests/<phase>.manifest`.
 - إزالة التنصيب: `sudo bash install/uninstall.sh` (يبقي `/var/lib/cloak-panel`؛
   و`PURGE_STATE=1` يحذف التدقيق والدليل أيضاً).
 
 ## تنبيه تحديث اللوحة
 
-`GET /api/updates` (والمؤقّت اليومي `cloak-panel-updates.timer` عند 09:15)
-يفحص حزم الأدوات وآخر إصدار منشور في GitHub **قراءة فقط** عبر `curl`. أوقف
-فحص GitHub بـ `CP_PANEL_UPDATE_CHECK=0`. الترقية يدوية دائماً: `git pull` ثم
-المراحل `70` و`80` و`90`.
+`GET /api/updates` **يقرأ** فقط الملف المخزّن `/var/lib/cloak-panel/updates.json`.
+الفحص الجديد (حزم الأدوات عبر apt وآخر إصدار منشور في GitHub، قراءة فقط عبر
+`curl`) يجري من المؤقّت اليومي `cloak-panel-updates.timer` (09:15) أو يدوياً عبر
+`POST /api/updates/refresh` (`cloak-panel update-check`). أوقف فحص GitHub بـ
+`CP_PANEL_UPDATE_CHECK=0`. الترقية يدوية دائماً: `git pull` ثم المراحل `70` و`80`
+و`90`.
 
 ## التطوير
+
+ابنِ الواجهة مرة قبل `make bundle` / `make verify` (فإن `install/bundle.sh`
+والمرحلة 80 يحتاجان `frontend/dist`). وبيئة اختبار الخلفية تحتاج متطلبات
+التطوير (`pip install -r requirements-dev.txt`).
 
 ```bash
 make lint-sh      # bash -n على install/*.sh + py_compile install/patcher.py

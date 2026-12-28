@@ -1,8 +1,11 @@
 """Static + helper checks for the installer scripts and shipped files."""
 from __future__ import annotations
 
+import os
+import stat
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -61,7 +64,24 @@ def test_install_entrypoint_lists_every_phase_script():
     text = (INSTALL / "install.sh").read_text(encoding="utf-8")
     for phase in ("10", "70", "80", "85", "90"):
         assert list(INSTALL.glob(f"{phase}-*.sh")), f"missing phase {phase} script"
-        assert phase in text
+    assert "for n in 10 70 80 85 90" in text
+    assert "--phase" in text
+    assert "missing value for --phase" in text
+
+
+def test_lib_does_not_force_set_e():
+    """90-verify and uninstall need `set -uo pipefail` without -e."""
+    lib = (INSTALL / "lib.sh").read_text(encoding="utf-8")
+    active = [ln for ln in lib.splitlines() if ln.strip().startswith("set ")]
+    assert active == ["set -uo pipefail"]
+    for script in ("10-tools.sh", "70-backend.sh", "80-api-ui.sh", "85-updates-watch.sh",
+                   "install.sh"):
+        head = (INSTALL / script).read_text(encoding="utf-8").splitlines()[:8]
+        assert any(ln.strip() == "set -euo pipefail" for ln in head), script
+    for script in ("90-verify.sh", "uninstall.sh"):
+        head = (INSTALL / script).read_text(encoding="utf-8").splitlines()[:8]
+        assert any(ln.strip() == "set -uo pipefail" for ln in head), script
+        assert not any(ln.strip() == "set -euo pipefail" for ln in head), script
 
 
 def test_profiles_match_backend_expectations():
@@ -102,6 +122,7 @@ def test_patcher_proxychains_rewrites_to_tor(tmp_path):
         "http 10.0.0.1 8080\n"
     )
     conf.write_text(original, encoding="utf-8")
+    os.chmod(conf, 0o640)
     cp = subprocess.run([sys.executable, str(INSTALL / "patcher.py"), "proxychains", str(conf)],
                         capture_output=True, text=True, check=False)
     assert cp.returncode == 0, cp.stderr
@@ -113,6 +134,7 @@ def test_patcher_proxychains_rewrites_to_tor(tmp_path):
     assert "dynamic_chain" in text
     assert "strict_chain" not in text
     assert "tcp_read_time_out 15000" in text
+    assert stat.S_IMODE(conf.stat().st_mode) == 0o640
     backup = tmp_path / "proxychains4.conf.cp-orig"
     assert backup.read_text(encoding="utf-8") == original
 
@@ -122,6 +144,17 @@ def test_patcher_proxychains_rewrites_to_tor(tmp_path):
     again = conf.read_text(encoding="utf-8")
     assert again.count("socks5 127.0.0.1 9050") == 1
     assert backup.read_text(encoding="utf-8") == original
+
+
+def test_patcher_proxychains_follows_symlink(tmp_path):
+    real = tmp_path / "real.conf"
+    real.write_text("[ProxyList]\n\n", encoding="utf-8")
+    link = tmp_path / "link.conf"
+    link.symlink_to(real)
+    subprocess.run([sys.executable, str(INSTALL / "patcher.py"), "proxychains", str(link)],
+                   capture_output=True, text=True, check=True)
+    assert link.is_symlink()
+    assert "socks5 127.0.0.1 9050" in real.read_text(encoding="utf-8")
 
 
 def test_patcher_proxychains_adds_chain_when_missing(tmp_path):
@@ -149,8 +182,10 @@ def test_api_service_unit_contract():
 def test_updates_units_contract():
     svc = (FILES / "cloak-panel-updates.service").read_text(encoding="utf-8")
     timer = (FILES / "cloak-panel-updates.timer").read_text(encoding="utf-8")
+    assert "WorkingDirectory=/opt/cloak-panel/backend" in svc
     assert "-m app.updates" in svc
     assert "Type=oneshot" in svc
+    assert "EnvironmentFile=-/etc/cloak-panel/api.env" in svc
     assert "ReadWritePaths=/var/lib/cloak-panel" in svc
     assert "OnCalendar=" in timer
     assert "Persistent=true" in timer
@@ -179,29 +214,85 @@ def test_cli_uses_panel_port_and_token_path():
     assert "cloak-panel-api" in cli
 
 
+def test_cli_stop_expects_unit_to_be_inactive():
+    cli = (FILES / "cloak-panel").read_text(encoding="utf-8")
+    assert 'if [ "$cmd" = "stop" ]; then' in cli
+    assert 'systemctl is-active --quiet "$u" && rc=1' in cli
+    # update-check must propagate the systemctl exit code
+    assert 'rc=$?' in cli and 'exit "$rc"' in cli
+
+
 def test_verify_is_read_only_on_sensitive_endpoints():
     text = (INSTALL / "90-verify.sh").read_text(encoding="utf-8")
-    for forbidden in ("/api/dns/enable", "/api/dns/disable", "/api/anonsurf/",
-                      "/api/wireguard/", "killswitch/on", "killswitch/off",
-                      "/api/mac/", "/api/session/start", "/api/session/stop",
+    for forbidden in ("/api/dns/enable", "/api/dns/disable", "/api/anonymity/",
+                      "/api/anonsurf/", "/api/wireguard/", "killswitch",
+                      "/api/mac/", "/api/session/", "/api/trace/plan",
                       "/api/trace/reset-swap", "/api/trace/fstrim", "/api/trace/clipboard",
-                      "/api/updates/refresh", "/api/services/cloak-panel-api/stop"):
+                      "/api/updates/refresh", "/api/services/", "/api/opsec/online"):
         assert forbidden not in text, f"verify must stay read-only: {forbidden}"
+
+
+def test_verify_post_probes_are_only_the_rejected_trace_calls():
+    lines = (INSTALL / "90-verify.sh").read_text(encoding="utf-8").splitlines()
+    posts = [ln for ln in lines if "-X POST" in ln or "/api/trace/run" in ln or "/api/trace/approve" in ln]
+    assert any("/api/trace/run" in ln and "422" in ln for ln in lines)
+    assert any("/api/trace/approve" in ln and "422" in ln for ln in lines)
+    # only the two helper lines may mention -X POST
+    direct_posts = [ln for ln in lines if "-X POST" in ln]
+    assert len(direct_posts) == 1  # inside post_reject()
 
 
 def test_verify_checks_the_human_approval_gate():
     text = (INSTALL / "90-verify.sh").read_text(encoding="utf-8")
     assert "CLEAN-SYSTEM-LOGS" in text
-    assert "/api/trace/approve" in text
-    assert "trace run without categories rejected (422)" in text
+    assert "trace approve without a plan rejected (422)" in text
+    assert "trace run without a plan rejected (422)" in text
 
 
-def test_uninstall_targets_all_units_and_keeps_state_by_default():
-    text = (INSTALL / "uninstall.sh").read_text(encoding="utf-8")
-    for unit in ("cloak-panel-api", "cloak-panel-updates.timer", "cloak-panel-updates.service"):
-        assert unit in text
-    assert "PURGE_STATE" in text
-    assert "cp-orig" in text
+def test_verify_has_no_eval_and_bounded_curl():
+    text = (INSTALL / "90-verify.sh").read_text(encoding="utf-8")
+    assert "eval " not in text
+    assert "AUTH_OK" not in text
+    assert "[[ \"$TOK\" =~ ^[A-Za-z0-9_-]{20,}$ ]]" in text
+    curl_lines = [ln for ln in text.splitlines() if "curl " in ln]
+    assert curl_lines
+    for ln in curl_lines:
+        assert " -m " in ln, f"curl without timeout: {ln.strip()}"
+
+
+def test_verify_skips_parrot_only_tools():
+    text = (INSTALL / "90-verify.sh").read_text(encoding="utf-8")
+    assert 'warnf "tool present: anonsurf (Parrot only)" command -v anonsurf' in text
+    assert "SKIP" in text
+
+
+def test_verify_checks_ownership_and_modes():
+    text = (INSTALL / "90-verify.sh").read_text(encoding="utf-8")
+    assert 'okf "state dir mode 700" mode_is "$STATE_DIR" 700' in text
+    assert 'okf "/opt/cloak-panel root-owned and not group/other writable" opt_owned' in text
+
+
+def test_deploy_ownership_and_token_handling():
+    p70 = (INSTALL / "70-backend.sh").read_text(encoding="utf-8")
+    p80 = (INSTALL / "80-api-ui.sh").read_text(encoding="utf-8")
+    lib = (INSTALL / "lib.sh").read_text(encoding="utf-8")
+    assert 'chown -R root:root "$OPT_DIR"' in p70
+    assert 'chmod -R go-w "$OPT_DIR"' in p70
+    assert 'chown -R root:root "$OPT_DIR/frontend"' in p80
+    assert 'chmod -R go-w "$OPT_DIR/frontend"' in p80
+    # the token must never be written with default umask directly into /etc
+    assert '> "$CONF_DIR/token"' not in p70
+    assert "umask 077" in p70
+    assert 'install -m 0600 -o root -g root "$TOKEN_TMP" "$CONF_DIR/token"' in p70
+    assert 'install -d -m 0700 "$STATE_DIR"' in lib
+    assert 'chmod 0700 "$STATE_DIR"' in lib
+
+
+def test_phase_80_desktop_dirs_are_chowned():
+    text = (INSTALL / "80-api-ui.sh").read_text(encoding="utf-8")
+    assert 'chown "$DESK_USER:" "$d"' in text
+    assert "cannot determine the desktop user" in text
+    assert "api.env" in text
 
 
 def test_minimal_privilege_in_backend_copy():
@@ -217,6 +308,44 @@ def test_lib_paths_match_runtime_defaults():
     for literal in ('LOG_DIR="/var/log/cloak-panel"', 'STATE_DIR="/var/lib/cloak-panel"',
                     'CONF_DIR="/etc/cloak-panel"', 'OPT_DIR="/opt/cloak-panel"'):
         assert literal in lib
+    assert 'MANIFEST_DIR="${STATE_DIR}/manifests"' in lib
+    assert "API_PORT=\"8788\"" in lib
+    assert 'API_PORT="${API_PORT' not in lib
+
+
+def test_uninstall_targets_all_units_and_keeps_state_by_default():
+    text = (INSTALL / "uninstall.sh").read_text(encoding="utf-8")
+    for unit in ("cloak-panel-api", "cloak-panel-updates.timer", "cloak-panel-updates.service"):
+        assert unit in text
+    assert "PURGE_STATE" in text
+    assert "cp-orig" in text
+    assert "umount" in text
+    assert "systemctl daemon-reload || true" in text
+
+
+def test_bundle_contains_installer_and_built_ui(tmp_path):
+    cp = _sh(str(INSTALL / "bundle.sh"), str(tmp_path))
+    assert cp.returncode == 0, cp.stderr
+    tarballs = list(tmp_path.glob("cloak-panel-*.tar.gz"))
+    assert len(tarballs) == 1
+    assert (tmp_path / (tarballs[0].name + ".sha256")).is_file()
+    with tarfile.open(tarballs[0]) as tf:
+        names = tf.getnames()
+    root = names[0].split("/")[0]
+    for rel in ("install/install.sh", "install/lib.sh", "install/90-verify.sh",
+                "install/patcher.py", "install/files/cloak-panel",
+                "install/files/cloak-panel-api.service",
+                "install/files/cloak-panel-updates.service",
+                "install/files/cloak-panel-updates.timer",
+                "install/files/cloak-panel.desktop",
+                "install/files/profiles/firefox.profile",
+                "install/files/profiles/mullvad-browser.profile",
+                "install/files/profiles/tor-browser.profile",
+                "frontend/dist/index.html", "backend/app/main.py",
+                "backend/requirements.txt", "Makefile",
+                ".github/workflows/ci.yml", "README.ar.md", "SECURITY.md"):
+        assert f"{root}/{rel}" in names, f"bundle missing {rel}"
+    assert not any("node_modules" in n or "/.venv/" in n or "__pycache__" in n for n in names)
 
 
 @pytest.mark.parametrize("script", ["10-tools.sh", "70-backend.sh", "80-api-ui.sh",

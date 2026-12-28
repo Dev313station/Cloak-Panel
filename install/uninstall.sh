@@ -14,7 +14,7 @@ done
 for u in cloak-panel-api.service cloak-panel-updates.service cloak-panel-updates.timer; do
   rm -f "/etc/systemd/system/$u"
 done
-systemctl daemon-reload
+systemctl daemon-reload || true
 
 log "restoring proxychains config from .cp-orig backups"
 for f in /etc/proxychains4.conf /etc/proxychains.conf; do
@@ -33,6 +33,13 @@ if [ -n "${DESK_USER:-}" ] && [ "$DESK_USER" != "root" ]; then
   fi
 fi
 rm -rf "$OPT_DIR" "$CONF_DIR" "$LOG_DIR"
+
+log "unmounting any active no-trace session workspaces"
+for m in "$STATE_DIR"/sessions/*/work; do
+  if [ -d "$m" ] && mountpoint -q "$m" 2>/dev/null; then
+    umount "$m" && ok "unmounted $m"
+  fi
+done
 
 if [ "${PURGE_STATE:-0}" = "1" ]; then
   rm -rf "$STATE_DIR"

@@ -10,8 +10,9 @@ install -d -m 0755 "$CONF_DIR/profiles"
 log "updating apt lists"
 apt-get update -qq || warn "apt-get update failed (continuing with cached lists)"
 
-# Packages that the panel drives. anonsurf is Parrot-specific; on other Debian
-# derivatives the install simply warns and the anonymity page shows it missing.
+# Packages that the panel drives (kept in sync with updates.py TOOL_PACKAGES).
+# anonsurf is Parrot-specific; on other Debian derivatives the install simply
+# warns and the anonymity page shows it missing.
 PKGS=(
   wireguard-tools
   dnscrypt-proxy
@@ -20,6 +21,7 @@ PKGS=(
   tor
   anonsurf
   macchanger
+  network-manager
   bleachbit
   libimage-exiftool-perl
   mat2

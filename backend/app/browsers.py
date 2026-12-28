@@ -30,10 +30,12 @@ def home_dir() -> Path:
     env = os.environ.get("CP_HOME")
     if env:
         return Path(env)
-    try:
-        return Path(pwd.getpwnam(config.DESK_USER).pw_dir)
-    except KeyError:
-        return Path.home()
+    for lookup in (lambda: pwd.getpwnam(config.DESK_USER), lambda: pwd.getpwuid(1000)):
+        try:
+            return Path(lookup().pw_dir)
+        except KeyError:
+            continue
+    return Path.home()
 
 
 def _resolve_binary(spec: dict[str, Any]) -> str | None:

@@ -12,6 +12,7 @@ enabling proxy_dns and a chain mode when none is uncommented.
 """
 from __future__ import annotations
 
+import os
 import secrets
 import shutil
 import sys
@@ -27,10 +28,12 @@ def token() -> str:
 
 def patch_proxychains(path: Path) -> None:
     """Rewrite <path> so proxychains sends traffic through Tor (9050)."""
-    original = path.read_text(encoding="utf-8", errors="replace")
-    backup = Path(str(path) + ".cp-orig")
+    target = path.resolve()  # keep a symlinked config pointing at its real file
+    mode = target.stat().st_mode & 0o7777
+    original = target.read_text(encoding="utf-8", errors="replace")
+    backup = Path(str(target) + ".cp-orig")
     if not backup.exists():
-        shutil.copy2(path, backup)
+        shutil.copy2(target, backup)
 
     lines = original.splitlines()
     out: list[str] = []
@@ -68,9 +71,10 @@ def patch_proxychains(path: Path) -> None:
         out = extra + [""] + out
     out += ["", "[ProxyList]", TOR_PROXY, ""]
 
-    tmp = Path(str(path) + ".cp-tmp")
+    tmp = Path(str(target) + ".cp-tmp")
     tmp.write_text("\n".join(out), encoding="utf-8")
-    tmp.replace(path)
+    os.chmod(tmp, mode)
+    tmp.replace(target)
 
 
 def main(argv: list[str]) -> int:

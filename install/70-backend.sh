@@ -20,14 +20,23 @@ if [ ! -x "$OPT_DIR/venv/bin/python" ]; then
     python3 -m venv "$OPT_DIR/venv"
   fi
 fi
-log "installing python requirements"
+log "installing python requirements (runtime only)"
 "$OPT_DIR/venv/bin/pip" install --quiet --disable-pip-version-check --no-cache-dir \
   -r "$OPT_DIR/backend/requirements.txt" || fail "pip install failed"
 ok "venv ready: $OPT_DIR/venv"
 
-if [ ! -s "$CONF_DIR/token" ]; then
+# `cp -a` keeps the checkout's owner; root executes this code, so it must be
+# root-owned and not group/other writable.
+chown -R root:root "$OPT_DIR"
+chmod -R go-w "$OPT_DIR"
+ok "$OPT_DIR owned by root:root and not group/other writable"
+
+if [ ! -s "$CONF_DIR/token" ] || [ -z "$(tr -d '[:space:]' < "$CONF_DIR/token")" ]; then
   log "generating API token"
-  python3 "$REPO_DIR/install/patcher.py" token > "$CONF_DIR/token"
+  TOKEN_TMP="$(mktemp)"
+  ( umask 077; python3 "$REPO_DIR/install/patcher.py" token > "$TOKEN_TMP" )
+  install -m 0600 -o root -g root "$TOKEN_TMP" "$CONF_DIR/token"
+  rm -f "$TOKEN_TMP"
 fi
 chown root:root "$CONF_DIR/token"
 chmod 0600 "$CONF_DIR/token"

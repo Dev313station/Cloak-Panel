@@ -22,8 +22,9 @@ TOOL_PACKAGES: dict[str, str] = {
     "macchanger": "macchanger",
     "network-manager": "NetworkManager",
     "bleachbit": "BleachBit",
-    "exiftool": "ExifTool",
+    "libimage-exiftool-perl": "ExifTool",
     "mat2": "mat2",
+    "nftables": "nftables",
 }
 PANEL_LATEST_URL = f"https://api.github.com/repos/{version.REPO_SLUG}/releases/latest"
 _APT_LINE = re.compile(r"^([^/\s]+)/(\S+)\s+(\S+)\s+(\S+)(?:\s+\[upgradable from:\s*([^\]]+)\])?")

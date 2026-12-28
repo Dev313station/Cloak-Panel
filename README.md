@@ -34,7 +34,8 @@ in-app toggle, loopback-only API, no telemetry.
   because it drives firewall, DNS, MAC, mount and journal operations; every
   external command is executed as an argv list with no shell
   (`app/exec_safe.py`).
-  - `GET /api/health` → `{ok, app, version, time}` (public).
+  - Public: `GET /api/health` → `{ok, app, version, time}` and `GET /api/meta`
+    (app name, version, repo links, listen address).
   - Everything else requires `Authorization: Bearer <token>` or `X-CP-Token`.
   - Token lives in `/etc/cloak-panel/token` (mode 600, root only).
 - **Frontend** — React 18 + TypeScript + Vite 6 + Tailwind v4 + TanStack Query.
@@ -94,25 +95,35 @@ sudo bash install/install.sh --phase 10                # tools, firejail profile
 sudo bash install/install.sh --phase 70                # backend + venv + API token
 sudo bash install/install.sh --phase 80                # built UI + API on 127.0.0.1:8788 + CLI + KDE icon
 sudo bash install/install.sh --phase 85                # daily update watch (alert only)
-sudo bash install/install.sh --phase 90                # read-only end-to-end verification
+sudo bash install/install.sh --phase 90                # read-only verification (see note)
 # or all phases: sudo bash install/install.sh --all
 ```
 
+- Phase 90 only reads state. Its sole POSTs are two deliberately invalid
+  probes (`/api/trace/run` and `/api/trace/approve` without a plan) that must
+  be rejected with `422` and create nothing.
 - Token: `sudo cat /etc/cloak-panel/token`, then open `http://127.0.0.1:8788`
   and type it once in the login page (or `cloak-panel open`).
 - CLI: `cloak-panel open|status|start|stop|restart|logs|update-check|token`.
-- Each phase records what it added in `install/manifests/<phase>.manifest`.
+- Each phase records what it added in
+  `/var/lib/cloak-panel/manifests/<phase>.manifest`.
 - Uninstall: `sudo bash install/uninstall.sh` (keeps `/var/lib/cloak-panel`;
   `PURGE_STATE=1` removes audit + evidence too).
 
 ## Panel update notification
 
-`GET /api/updates` (and the daily `cloak-panel-updates.timer`, 09:15) checks
-the tool packages and the latest GitHub release of this repository **read-only**
-via `curl`. Disable the GitHub call with `CP_PANEL_UPDATE_CHECK=0`. Upgrading is
-always manual: `git pull`, then phases `70`, `80`, `90`.
+`GET /api/updates` only **reads** the cached `/var/lib/cloak-panel/updates.json`.
+A fresh check (tool packages via apt + latest GitHub release of this repository,
+read-only, through `curl`) runs from the daily `cloak-panel-updates.timer`
+(09:15) or on demand with `POST /api/updates/refresh` (`cloak-panel
+update-check`). Disable the GitHub call with `CP_PANEL_UPDATE_CHECK=0`.
+Upgrading is always manual: `git pull`, then phases `70`, `80`, `90`.
 
 ## Development
+
+Build the UI once before `make bundle` / `make verify` (`install/bundle.sh`
+and phase 80 require `frontend/dist`). The backend test env needs the dev
+requirements (`pip install -r requirements-dev.txt`).
 
 ```bash
 make lint-sh      # bash -n on install/*.sh + py_compile install/patcher.py
