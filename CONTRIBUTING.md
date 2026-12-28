@@ -40,7 +40,7 @@ npm run build
 
 - Phases are run with sudo: `10` (tools, firejail profiles, proxychains),
   `70` (backend, venv, token), `80` (UI, API unit, CLI, desktop entry),
-  `85` (daily update watch), `90` (read-only verification).
+  `85` (daily update watch + 60s notify timer), `90` (read-only verification).
 - Phase `90` must never toggle concealment layers, clean logs, or start/stop
   services — only read state. Its only POSTs are the two invalid probes
   (`/api/trace/run`, `/api/trace/approve`) that must be rejected with `422`.

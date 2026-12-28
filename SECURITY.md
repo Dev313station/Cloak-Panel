@@ -36,12 +36,22 @@ seriously.
    `dnscrypt-proxy.service`, and only `start` / `stop` / `restart`.
 6. **No secret disclosure** — WireGuard private keys and preshared keys are
    never returned by the API.
-7. **Conflict guards** — WireGuard and AnonSurf are mutually exclusive, and
-   encrypted DNS is refused while AnonSurf is running.
+7. **Conflict guards** — WireGuard and AnonSurf are mutually exclusive (the API
+   refuses with `409` and `conflict`; the UI confirms stopping the other layer
+   first), and encrypted DNS is refused while AnonSurf is running.
 8. **Read-only update check** — no automatic downloads or upgrades; the GitHub
    call can be disabled with `CP_PANEL_UPDATE_CHECK=0`.
 9. **Audit log** — every state-changing action is appended to a hash-chained
    SQLite audit log (`/var/lib/cloak-panel/panel.db`).
+10. **Fail-closed kill-switch** — bringing a WireGuard tunnel down never removes
+    the kill-switch, and it can be enabled without an active tunnel (all
+    outbound traffic except loopback, DHCP, the allowed interface and lab
+    networks is blocked).
+11. **Notifications** — `notify-send` runs as the desktop user via `runuser`
+    with an argv list (no shell); notification text comes only from panel
+    state, never from API request input. `CP_NOTIFY_DESKTOP=0` disables desktop
+    alerts; critical/high notices are de-duplicated with a 6-hour cooldown
+    (`CP_NOTIFY_COOLDOWN`).
 
 ## Out of scope
 

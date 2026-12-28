@@ -63,6 +63,8 @@ warnf "tool present: anonsurf (Parrot only)" command -v anonsurf
 log "== 2. services active"
 okf "service active: cloak-panel-api" systemctl is-active --quiet cloak-panel-api
 okf "timer active: cloak-panel-updates.timer" systemctl is-active --quiet cloak-panel-updates.timer
+okf "timer active: cloak-panel-notify.timer" systemctl is-active --quiet cloak-panel-notify.timer
+warnf "tool present: notify-send (desktop alerts)" command -v notify-send
 
 log "== 3. files, ownership, profiles, token"
 okf "token file present" test -s "$CONF_DIR/token"
@@ -104,6 +106,12 @@ has "trace scan returns the confirm phrase" 'CLEAN-SYSTEM-LOGS' api_get_long /ap
 post_reject "trace run without a plan rejected (422)" 422 /api/trace/run '{}'
 post_reject "trace approve without a plan rejected (422)" 422 /api/trace/approve '{"run_id":"none","category":"journal","confirm":"x"}'
 has "updates API returns tools" '"tools"' api_get /api/updates
+expect "advisor API requires token (401)" 401 code_noauth /api/advisor
+expect "advisor API with token (200)" 200 code_auth /api/advisor
+has "advisor API returns notices list" '"notices"' api_get /api/advisor
+expect "notifications API requires token (401)" 401 code_noauth /api/notifications
+expect "notifications API with token (200)" 200 code_auth /api/notifications
+has "notifications API returns unread count" '"unread"' api_get /api/notifications
 has "audit API returns chain" '"chain"' api_get /api/audit
 has "audit chain intact" '"ok":true' api_get /api/audit
 

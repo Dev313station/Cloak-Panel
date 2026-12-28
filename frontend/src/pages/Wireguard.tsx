@@ -46,29 +46,51 @@ export function WireguardPage() {
     onError: (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : t('خطأ') }),
   })
 
+  const stopAnon = useMutation({
+    mutationFn: () => api<{ ok: boolean }>('/api/anonymity/anonsurf/stop', { method: 'POST', body: JSON.stringify({}) }),
+  })
+
   if (q.isLoading) return <Spinner />
   if (q.error || !q.data) return <ErrorBox message={q.error instanceof Error ? q.error.message : t('تعذّر جلب حالة WireGuard')} />
   const d = q.data
-  const busy = up.isPending || down.isPending || ks.isPending
+  const busy = up.isPending || down.isPending || ks.isPending || stopAnon.isPending
 
-  const bringUp = (name: string, withKs: boolean) => {
-    const ok = window.confirm(withKs
-      ? t('تشغيل النفق {name} مع kill-switch؟', { name })
-      : t('تشغيل النفق {name}', { name }))
-    if (ok) up.mutate(name)
+  const bringUp = async (name: string, withKs: boolean) => {
+    if (d.anonymity.anonsurf) {
+      const ok = window.confirm(t('AnonSurf نشط. سأوقفه أولاً ثم أشغّل النفق {name}. متابعة؟', { name }))
+      if (!ok) return
+      try {
+        await stopAnon.mutateAsync()
+      } catch (e) {
+        setMsg({ ok: false, text: t('فشل إيقاف AnonSurf: {err}', { err: e instanceof Error ? e.message : t('خطأ') }) })
+        return
+      }
+    } else {
+      const ok = window.confirm(withKs
+        ? t('تشغيل النفق {name} مع kill-switch؟', { name })
+        : t('تشغيل النفق {name}', { name }))
+      if (!ok) return
+    }
+    up.mutate(name)
   }
   const bringDown = (name: string) => {
     if (window.confirm(t('إيقاف النفق {name}', { name }))) down.mutate(name)
   }
   const toggleKs = (action: 'on' | 'off') => {
     if (!window.confirm(action === 'on' ? t('تفعيل kill-switch؟') : t('تعطيل kill-switch؟'))) return
-    if (action === 'on' && !window.confirm(t('سيُقطع كل اتصال خارج نفق WireGuard حتى تعطّله. هل أنت متأكد؟'))) return
+    if (action === 'on') {
+      const warning = d.status.active
+        ? t('سيُقطع كل اتصال خارج نفق WireGuard حتى تعطّله. هل أنت متأكد؟')
+        : t('لا يوجد نفق نشط: سيُحجب كل الاتصال الخارجي فوراً عدا loopback وDHCP وشبكات المختبر. هل أنت متأكد؟')
+      if (!window.confirm(warning)) return
+    }
     ks.mutate(action)
   }
 
   return (
     <div className="space-y-4">
       {msg && <Msg ok={msg.ok} text={msg.text} />}
+      {d.anonymity.anonsurf && <Warn>{t('تعارض: AnonSurf نشط — أوقفه قبل تشغيل WireGuard')}</Warn>}
 
       <Panel
         title={t('حالة النفق')}
@@ -165,11 +187,11 @@ export function WireguardPage() {
 
       <Panel
         title={t('kill-switch (nftables)')}
-        hint={t('قاعدة الإخراج تمنع كل شيء إلا النفق والـ loopback و DHCP والشبكات المحلية والمختبر. لا تمسّ أي جدول آخر.')}
+        hint={t('يعمل الآن حتى بلا نفق نشط — يحجب كل شيء عدا loopback و DHCP وشبكات المختبر')}
         action={
           d.killswitch.active
             ? <button disabled={busy} onClick={() => toggleKs('off')} className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 px-2.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/15 disabled:opacity-40"><ShieldAlert className="h-3.5 w-3.5" /> {t('تعطيل')}</button>
-            : <button disabled={busy || !d.status.active} onClick={() => toggleKs('on')} className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/15 disabled:opacity-40"><ShieldCheck className="h-3.5 w-3.5" /> {t('تفعيل')}</button>
+            : <button disabled={busy} onClick={() => toggleKs('on')} className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/15 disabled:opacity-40"><ShieldCheck className="h-3.5 w-3.5" /> {t('تفعيل')}</button>
         }
       >
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -179,18 +201,27 @@ export function WireguardPage() {
               {t('الواجهة المحمية: {iface}', { iface: d.killswitch.wg_iface })}
             </span>
           )}
+          {d.killswitch.active && !d.killswitch.wg_iface && (
+            <span className="rounded-full border border-slate-800 bg-slate-900/60 px-2.5 py-1 text-slate-300">
+              {t('بلا واجهة — كل الحركة محجوبة عدا loopback وDHCP والمختبر')}
+            </span>
+          )}
           {d.killswitch.applied_at && (
             <span className="text-[11px] text-slate-500">{t('مفعّل منذ {rel}', { rel: fmtRelative(d.killswitch.applied_at) })}</span>
           )}
         </div>
+        {!d.killswitch.active && !d.status.active && (
+          <p className="mt-2 text-[11px] leading-6 text-slate-500">
+            {d.configs.length > 0
+              ? t('سيُستخدم أول إعداد WireGuard ({name}) كواجهة مسموحة عند تشغيل النفق.', { name: d.configs[0].name })
+              : t('لا يوجد أي إعداد WireGuard — سيمنع kill-switch كل الحركة الخارجية.')}
+          </p>
+        )}
         {d.killswitch.active && d.killswitch.rules_output && (
           <details className="mt-3">
             <summary className="cursor-pointer text-xs font-semibold text-slate-400">{t('قواعد nftables')}</summary>
             <pre dir="ltr" className="mt-2 max-h-72 overflow-auto rounded-lg bg-black/60 p-3 text-left font-mono text-[11px] leading-5 text-lime-200/90">{d.killswitch.rules_output}</pre>
           </details>
-        )}
-        {!d.status.active && !d.killswitch.active && (
-          <p className="mt-2 text-[11px] text-slate-500">{t('kill-switch')} {t('يحتاج نفقاً نشطاً لتفعيله')}</p>
         )}
       </Panel>
 

@@ -65,6 +65,7 @@ export interface WireguardPayload {
   status: WgStatus
   configs: WgConfig[]
   killswitch: KillswitchStatus
+  anonymity: { anonsurf: boolean; tor: boolean }
 }
 
 export interface AnonsurfStatus {
@@ -88,6 +89,8 @@ export interface AnonymityPayload {
   anonsurf: AnonsurfStatus
   proxychains: ProxychainsStatus
   wireguard_active: boolean
+  wireguard_interfaces: string[]
+  killswitch_active: boolean
 }
 
 export interface MacInterface {
@@ -154,6 +157,9 @@ export interface BrowserPreview {
   install_hint?: string
 }
 
+export type OpsecLevel = 'protected' | 'partial' | 'exposed' | 'critical'
+export type ExposureVerdict = 'protected' | 'partial' | 'exposed'
+
 export interface OpsecCheck {
   id: string
   kind: string
@@ -163,11 +169,18 @@ export interface OpsecCheck {
   title_en: string
   detail: string
   detail_en: string
+  fix: string
+  fix_en?: string
+  page: string
 }
 
 export interface OpsecPayload {
   score: number
   band: Band
+  level: OpsecLevel
+  verdict: ExposureVerdict
+  earned_weight: number
+  max_weight: number
   checks: OpsecCheck[]
   time: string
   lang: string
@@ -332,9 +345,69 @@ export interface ServiceInfo {
   error: string | null
 }
 
+export interface LayerInfo {
+  id: string
+  label: string
+  state: ServiceState
+  detail: string
+  page: string
+}
+
 export interface ServicesPayload {
   services: ServiceInfo[]
   actions: string[]
+  layers: LayerInfo[]
+  layer_conflict: boolean
+}
+
+export type NoticeSeverity = 'critical' | 'high' | 'medium' | 'info'
+
+export interface NoticeAction {
+  label: string
+  method: string
+  path: string
+  confirm: string
+}
+
+export interface AdvisorNotice {
+  id: string
+  severity: NoticeSeverity
+  title: string
+  detail: string
+  fix: string
+  page: string
+  action: NoticeAction | null
+}
+
+export interface AdvisorPayload {
+  time: string
+  lang: string
+  score: number
+  band: Band
+  level: OpsecLevel
+  verdict: ExposureVerdict
+  earned_weight: number
+  max_weight: number
+  counts: Record<NoticeSeverity, number>
+  notices: AdvisorNotice[]
+}
+
+export interface NotificationItem {
+  id: number
+  ts: string
+  severity: NoticeSeverity
+  title: string
+  detail: string
+  fix: string
+  page: string
+  action: NoticeAction | null
+  desktop_sent: boolean
+  read: boolean
+}
+
+export interface NotificationsPayload {
+  unread: number
+  items: NotificationItem[]
 }
 
 export interface ToolRow {
@@ -370,7 +443,15 @@ export interface OverviewPayload {
   proxychains: ProxychainsStatus
   killswitch: KillswitchStatus
   dns: DnsStatus
-  opsec: { score: number; band: Band; checks: OpsecCheck[] }
+  opsec: {
+    score: number
+    band: Band
+    checks: OpsecCheck[]
+    level?: OpsecLevel | null
+    verdict?: ExposureVerdict | null
+    earned_weight?: number | null
+    max_weight?: number | null
+  }
   session: SessionInfo
   audit: AuditChain
   updates: PanelUpdate | null

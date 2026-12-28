@@ -1,6 +1,7 @@
 """FastAPI app: cloak-panel JSON API + built React frontend."""
 from __future__ import annotations
 
+import json
 import logging
 import secrets
 from contextlib import asynccontextmanager
@@ -11,7 +12,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (anonymity, browsers, config, db, dns, exec_safe, i18n, killswitch, mac,
+from . import (advisor, anonymity, browsers, config, db, dns, exec_safe, i18n, killswitch, mac,
                opsec, services, session, trace, updates, version, wireguard)
 
 log = logging.getLogger("api")
@@ -106,7 +107,7 @@ def _fail(res: dict[str, Any], lang: str, status: int | None = None) -> HTTPExce
     if status is None:
         if code in ("approval_required", "confirm_mismatch"):
             status = 403
-        elif code in ("session_active", "conflict", "wireguard", "anonsurf"):
+        elif code in ("session_active", "conflict", "wireguard", "anonsurf", "killswitch"):
             status = 409
         elif code in ("plan_expired", "no_categories", "unknown_category", "not_restricted", "invalid"):
             status = 422
@@ -148,7 +149,11 @@ def overview(lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
         "proxychains": anonymity.proxychains_status(),
         "killswitch": ks,
         "dns": dns_st,
-        "opsec": {"score": op["score"], "band": op["band"], "checks": op["checks"]},
+        "opsec": {
+            "score": op.get("score"), "band": op.get("band"), "checks": op.get("checks", []),
+            "level": op.get("level"), "verdict": op.get("verdict"),
+            "earned_weight": op.get("earned_weight"), "max_weight": op.get("max_weight"),
+        },
         "session": session.current(),
         "audit": chain,
         "updates": updates.current_state().get("panel"),
@@ -159,8 +164,10 @@ def overview(lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
 
 @app.get("/api/wireguard", dependencies=[Depends(require_token)])
 def wireguard_get() -> dict[str, Any]:
+    anon = anonymity.anonsurf_status()
     return {"status": wireguard.status(), "configs": wireguard.list_configs(),
-            "killswitch": killswitch.status()}
+            "killswitch": killswitch.status(),
+            "anonymity": {"anonsurf": bool(anon.get("anonsurf")), "tor": bool(anon.get("tor"))}}
 
 
 @app.post("/api/wireguard/{name}/up", dependencies=[Depends(require_token)])
@@ -196,8 +203,18 @@ def killswitch_action(action: str, payload: dict[str, Any] | None = None,
         iface = str(p.get("iface") or "").strip()
         if not iface:
             st = wireguard.status()
-            iface = st["interfaces"][0]["name"] if st["interfaces"] else ""
-        res = killswitch.apply(iface) if iface else {"ok": False, "detail": "No active WireGuard interface" if en else "لا يوجد نفق WireGuard نشط"}
+            if st["interfaces"]:
+                iface = st["interfaces"][0]["name"]
+            else:
+                # No live tunnel: fall back to the first configured endpoint so the
+                # tunnel interface is allowed as soon as it comes up, or None
+                # (standalone mode) when nothing is configured at all.
+                try:
+                    cfgs = wireguard.list_configs()
+                except Exception:
+                    cfgs = []
+                iface = str(cfgs[0]["name"]) if cfgs else ""
+        res = killswitch.apply(iface or None)
     if not res.get("ok"):
         raise _fail(res, lang)
     return res
@@ -207,8 +224,11 @@ def killswitch_action(action: str, payload: dict[str, Any] | None = None,
 
 @app.get("/api/anonymity", dependencies=[Depends(require_token)])
 def anonymity_get() -> dict[str, Any]:
+    wg = wireguard.status()
     return {"anonsurf": anonymity.anonsurf_status(), "proxychains": anonymity.proxychains_status(),
-            "wireguard_active": wireguard.status()["active"]}
+            "wireguard_active": wg["active"],
+            "wireguard_interfaces": [i["name"] for i in wg.get("interfaces", [])],
+            "killswitch_active": bool(killswitch.status().get("active"))}
 
 
 @app.post("/api/anonymity/anonsurf/{action}", dependencies=[Depends(require_token)])
@@ -424,7 +444,8 @@ def session_stop(payload: dict[str, Any] | None = None, lang: str = Depends(i18n
 
 @app.get("/api/services", dependencies=[Depends(require_token)])
 def services_get(lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
-    return {"services": services.list_services(lang), "actions": list(services.ACTIONS)}
+    return {"services": services.list_services(lang), "actions": list(services.ACTIONS),
+            **services.layers_payload(lang)}
 
 
 @app.post("/api/services/{service_id}/{action}", dependencies=[Depends(require_token)])
@@ -452,6 +473,76 @@ def updates_get() -> dict[str, Any]:
 @app.post("/api/updates/refresh", dependencies=[Depends(require_token)])
 def updates_refresh() -> dict[str, Any]:
     return updates.run_check()
+
+
+# ---------------- advisor / notifications ----------------
+
+@app.get("/api/advisor", dependencies=[Depends(require_token)])
+def advisor_get(lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
+    data = advisor.payload(lang)
+    en = lang == "en"
+    out = []
+    for n in data["notices"]:
+        n2 = dict(n)
+        if en:
+            n2["title"], n2["detail"], n2["fix"] = n.get("title_en", ""), n.get("detail_en", ""), n.get("fix_en", "")
+            if isinstance(n2.get("action"), dict):
+                act = dict(n2["action"])
+                act["label"], act["confirm"] = act.get("label_en", ""), act.get("confirm_en", "")
+                n2["action"] = act
+        for k in ("title_en", "detail_en", "fix_en"):
+            n2.pop(k, None)
+        if isinstance(n2.get("action"), dict):
+            n2["action"] = {k: v for k, v in n2["action"].items() if k not in ("label_en", "confirm_en")}
+        out.append(n2)
+    data["notices"] = out
+    return data
+
+
+def _notification_view(row: dict[str, Any], lang: str) -> dict[str, Any]:
+    en = lang == "en"
+    action: Any = None
+    if row.get("action_json"):
+        try:
+            action = json.loads(row["action_json"])
+        except (ValueError, TypeError):
+            action = None
+    if en:
+        title = row.get("title_en") or row.get("title", "")
+        detail = row.get("detail_en") or row.get("detail", "")
+        fix = row.get("fix_en") or row.get("fix", "")
+        if isinstance(action, dict):
+            action = {"label": action.get("label_en", action.get("label", "")),
+                      "confirm": action.get("confirm_en", action.get("confirm", "")),
+                      "method": action.get("method", "POST"), "path": action.get("path", "")}
+    else:
+        title, detail, fix = row.get("title", ""), row.get("detail", ""), row.get("fix", "")
+        if isinstance(action, dict):
+            action = {"label": action.get("label", ""), "confirm": action.get("confirm", ""),
+                      "method": action.get("method", "POST"), "path": action.get("path", "")}
+    return {"id": row["id"], "ts": row["ts"], "severity": row["severity"], "title": title,
+            "detail": detail, "fix": fix, "page": row.get("page", ""),
+            "action": action, "desktop_sent": bool(row.get("desktop_sent")), "read": bool(row.get("read"))}
+
+
+@app.get("/api/notifications", dependencies=[Depends(require_token)])
+def notifications_get(limit: int = Query(50, ge=1, le=200),
+                      lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
+    rows = db.list_notifications(limit)
+    return {"unread": db.unread_notifications(),
+            "items": [_notification_view(r, lang) for r in rows]}
+
+
+@app.post("/api/notifications/read-all", dependencies=[Depends(require_token)])
+def notifications_read_all() -> dict[str, Any]:
+    return {"ok": True, "marked": db.mark_all_notifications_read(), "unread": db.unread_notifications()}
+
+
+@app.post("/api/notifications/{nid}/read", dependencies=[Depends(require_token)])
+def notification_read(nid: int, lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
+    if not db.mark_notification_read(nid):
+        raise HTTPException(status_code=404, detail="Notification not found" if lang == "en" else "الإشعار غير موجود")
+    return {"ok": True, "unread": db.unread_notifications()}
 
 
 @app.get("/api/audit", dependencies=[Depends(require_token)])

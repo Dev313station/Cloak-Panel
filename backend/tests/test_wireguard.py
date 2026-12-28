@@ -94,9 +94,10 @@ def test_up_missing_config_and_bad_name(fake_run):
     assert wireguard.up("bad;name")["ok"] is False
 
 
-def test_down_removes_matching_killswitch(fake_run):
+def test_down_keeps_killswitch_fail_closed(fake_run):
     db.kv_set("killswitch", {"wg_iface": "wg0"})
     res = wireguard.down("wg0")
     assert res["ok"] is True
-    assert db.kv_get("killswitch") is None
+    assert db.kv_get("killswitch") == {"wg_iface": "wg0"}
+    assert not any(c["argv"][:2] == ["nft", "delete"] for c in fake_run["calls"])
     assert db.list_audit()[0]["action"] == "wireguard.down"

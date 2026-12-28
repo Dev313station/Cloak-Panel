@@ -1,13 +1,14 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  ArrowUpCircle, BookOpen, Compass, Eraser, Eye, Fingerprint, Github, Globe2, Languages,
+  ArrowUpCircle, BookOpen, Bot, Compass, Eraser, Eye, Fingerprint, Github, Globe2, Languages,
   LayoutDashboard, LogOut, Network, Server, Shield, ShieldHalf, Timer,
 } from 'lucide-react'
 import { api, clearToken } from '../api'
 import type { UpdatesPayload } from '../types'
 import { AUTHOR, REPO_URL } from '../lib/links'
 import { APP_NAME_KEY, LANG_TOGGLE, useT } from '../i18n'
+import { NotificationsBell } from './NotificationsBell'
 
 const NAV = [
   { to: '/', label: 'نظرة عامة', icon: LayoutDashboard, end: true, hint: 'درجة الإخفاء وحالة الطبقات' },
@@ -20,6 +21,7 @@ const NAV = [
   { to: '/trace', label: 'محو الأثر', icon: Eraser, end: false, hint: 'مسح السجلات والملفات مع أدلة قبل/بعد' },
   { to: '/session', label: 'جلسة بلا أثر', icon: Timer, end: false, hint: 'مساحة tmpfs مؤقتة وتنظيف كامل' },
   { to: '/services', label: 'الخدمات', icon: Server, end: false, hint: 'حالة الخدمات الحقيقية والتحكم بها' },
+  { to: '/advisor', label: 'المساعد الذكي', icon: Bot, end: false, hint: 'ملاحظات وإجراءات مقترحة من حالة اللوحة' },
   { to: '/updates', label: 'التحديثات', icon: ArrowUpCircle, end: false, hint: 'حالة حزم الأدوات والتحديثات المتاحة' },
   { to: '/guide', label: 'الدليل', icon: BookOpen, end: false, hint: 'شرح الوحدات وحدود الأدوات' },
 ]
@@ -132,6 +134,7 @@ export function Layout() {
               <p className="text-xs text-slate-500">{t(current.hint)}</p>
             </div>
             <div className="flex items-center gap-2">
+              <NotificationsBell />
               {panelUpdate && (
                 <Link
                   to="/updates"

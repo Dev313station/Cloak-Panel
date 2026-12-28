@@ -24,6 +24,8 @@ DESK_USER = os.environ.get("CP_DESK_USER", "station313")
 HOST = os.environ.get("CP_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CP_PORT", "8788"))
 APPROVAL_TTL_SECONDS = int(os.environ.get("CP_APPROVAL_TTL", "900"))
+NOTIFY_DESKTOP = os.environ.get("CP_NOTIFY_DESKTOP", "1") != "0"
+NOTIFY_COOLDOWN_SECONDS = int(os.environ.get("CP_NOTIFY_COOLDOWN", "21600"))
 
 # Never touched by the trace eraser (defense evidence + panel state).
 PROTECTED_PREFIXES = (

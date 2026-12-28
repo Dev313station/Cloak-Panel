@@ -56,6 +56,7 @@ for f in install/install.sh install/uninstall.sh install/bundle.sh install/lib.s
          install/85-updates-watch.sh install/90-verify.sh install/patcher.py \
          install/files/cloak-panel install/files/cloak-panel-api.service \
          install/files/cloak-panel-updates.service install/files/cloak-panel-updates.timer \
+         install/files/cloak-panel-notify.service install/files/cloak-panel-notify.timer \
          install/files/cloak-panel.desktop \
          install/files/profiles/firefox.profile \
          install/files/profiles/mullvad-browser.profile \

@@ -22,7 +22,8 @@ in-app toggle, loopback-only API, no telemetry.
 | Identity (MAC) | Per-connection randomization policy and manual MAC change | `nmcli`, `macchanger` |
 | Encrypted DNS | Toggle dnscrypt-proxy with `/etc/resolv.conf` backup and rollback | `dnscrypt-proxy` |
 | Browsers + firejail | Detects Firefox / Mullvad / Tor Browser, validates firejail profiles, previews the launch command | `firejail` |
-| Exposure check | Nine weighted opsec checks + optional explicit IP echo (`ipinfo.io`) | — |
+| Exposure check | Nine weighted opsec checks with a 0–100 exposure score, explicit level/verdict, fix hints + optional explicit IP echo (`ipinfo.io`) | — |
+| Smart assistant + notifications | Notes/actions from panel state (`/api/advisor`), in-panel bell and desktop `notify-send` alerts for critical/high conditions | `notify-send` |
 | Trace eraser | Scan → plan → **human approval** → clean → before/after evidence | `journalctl`, `shred`, `fstrim` |
 | No-trace session | tmpfs workspace in RAM, browser launch preview, wipe on stop | `mount`, `systemd-run` |
 | Post-session verification | Re-scans residue after a session or a cleaning run | — |
@@ -40,7 +41,7 @@ in-app toggle, loopback-only API, no telemetry.
   - Token lives in `/etc/cloak-panel/token` (mode 600, root only).
 - **Frontend** — React 18 + TypeScript + Vite 6 + Tailwind v4 + TanStack Query.
   Pages: Overview, WireGuard, Anonymity, Identity, DNS, Browsers, Exposure,
-  Trace, Session, Services, Updates, Guide. Arabic default, English toggle
+  Trace, Session, Services, Advisor, Updates, Guide. Arabic default, English toggle
   (`localStorage.cp_lang`, `localStorage.cp_token`).
 - **Storage** — `/var/lib/cloak-panel/panel.db` (audit hash chain, approvals,
   evidence rows), `/var/lib/cloak-panel/evidence/<run_id>/`, session workspaces
@@ -72,11 +73,18 @@ to the hash-chained audit log.
 ## Guarantees and limits
 
 - **Kill-switch** affects only its own `inet cloak_killswitch` table, exempts
-  `lo`, the WireGuard interface, DHCP, and the lab interfaces/CIDRs
-  (`aitools-lab`, `vboxnet`, `virbr`, `docker`, `podman`, `10.90.0.0/24`,
-  `192.168.56.0/24`).
+  `lo`, the WireGuard interface (the first `/etc/wireguard/*.conf` is used
+  when no tunnel is active; optional `iface` in the request body), DHCP, and
+  the lab interfaces/CIDRs (`aitools-lab`, `vboxnet`, `virbr`, `docker`,
+  `podman`, `10.90.0.0/24`, `192.168.56.0/24`). It can be enabled without an
+  active tunnel (fail-closed: all other outbound traffic is blocked), and
+  bringing a tunnel down does **not** remove it — disable it manually or via
+  the AnonSurf switch flow.
 - **Mutual exclusion:** AnonSurf cannot start while WireGuard is up (and vice
-  versa); encrypted DNS cannot be enabled while AnonSurf is active.
+  versa); the backend still refuses (`409` with `conflict`); the UI asks to
+  stop the other layer (and disable the kill-switch when switching to
+  AnonSurf) before starting. Encrypted DNS cannot be enabled while AnonSurf is
+  active.
 - **WireGuard:** private keys and preshared keys are never returned by the API.
   If the kill-switch fails after `wg-quick up`, the tunnel is rolled back.
 - **Browsers** are never launched by the API — the panel only previews the
@@ -99,6 +107,8 @@ sudo bash install/install.sh --phase 90                # read-only verification 
 # or all phases: sudo bash install/install.sh --all
 ```
 
+- Phase 85 installs two timers: `cloak-panel-updates.timer` (daily 09:15) and
+  `cloak-panel-notify.timer` (every 60s, `python -m app.notify`).
 - Phase 90 only reads state. Its sole POSTs are two deliberately invalid
   probes (`/api/trace/run` and `/api/trace/approve` without a plan) that must
   be rejected with `422` and create nothing.
@@ -118,6 +128,23 @@ read-only, through `curl`) runs from the daily `cloak-panel-updates.timer`
 (09:15) or on demand with `POST /api/updates/refresh` (`cloak-panel
 update-check`). Disable the GitHub call with `CP_PANEL_UPDATE_CHECK=0`.
 Upgrading is always manual: `git pull`, then phases `70`, `80`, `90`.
+
+## Smart assistant and danger notifications
+
+- `GET /api/advisor` builds notices and safe one-click actions from live panel
+  state (WireGuard, AnonSurf, kill-switch, DNS, services, exposure) with
+  severities `critical`/`high`/`medium`/`info`.
+- `cloak-panel-notify.timer` runs `python -m app.notify` every 60s. Each
+  active `critical`/`high` notice is stored in the `notification` table
+  (pruned to 500 rows), recorded in the audit chain (`notify.danger`), and
+  sent to the desktop with `notify-send` as the desktop user (`runuser`, no
+  shell). Notifications are de-duplicated per condition with a 6-hour cooldown
+  (`CP_NOTIFY_COOLDOWN=21600`); the cooldown resets once the condition clears.
+  Disable desktop alerts with `CP_NOTIFY_DESKTOP=0` in
+  `/etc/cloak-panel/api.env` (the in-panel bell still works).
+- Endpoints: `GET /api/notifications` (`{unread, items}`),
+  `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`.
+  The bell in the header polls every 15s and shows a toast for new alerts.
 
 ## Development
 

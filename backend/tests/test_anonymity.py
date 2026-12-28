@@ -32,10 +32,22 @@ def test_start_conflicts_with_wireguard(fake_run, monkeypatch):
     assert not any(c["argv"] == ["anonsurf", "start"] for c in fake_run["calls"])
 
 
-def test_start_and_stop(fake_run, monkeypatch):
-    from app import wireguard
+def test_start_conflicts_with_killswitch(fake_run, monkeypatch):
+    from app import killswitch, wireguard
     monkeypatch.setattr(anonymity.shutil, "which", lambda b: "/usr/bin/anonsurf")
     monkeypatch.setattr(wireguard, "status", lambda: {"active": False, "interfaces": []})
+    monkeypatch.setattr(killswitch, "status", lambda: {"active": True})
+    fake_run["set"](["anonsurf", "status"], (0, "AnonSurf: inactive\nTor: inactive\n", ""))
+    res = anonymity.start_anonsurf()
+    assert res["ok"] is False and res["conflict"] == "killswitch"
+    assert not any(c["argv"] == ["anonsurf", "start"] for c in fake_run["calls"])
+
+
+def test_start_and_stop(fake_run, monkeypatch):
+    from app import killswitch, wireguard
+    monkeypatch.setattr(anonymity.shutil, "which", lambda b: "/usr/bin/anonsurf")
+    monkeypatch.setattr(wireguard, "status", lambda: {"active": False, "interfaces": []})
+    monkeypatch.setattr(killswitch, "status", lambda: {"active": False})
     fake_run["set"](["anonsurf", "status"], (0, "AnonSurf: inactive\nTor: inactive\n", ""))
     res = anonymity.start_anonsurf()
     assert res["ok"] is True
@@ -46,9 +58,10 @@ def test_start_and_stop(fake_run, monkeypatch):
 
 
 def test_start_failure(fake_run, monkeypatch):
-    from app import wireguard
+    from app import killswitch, wireguard
     monkeypatch.setattr(anonymity.shutil, "which", lambda b: "/usr/bin/anonsurf")
     monkeypatch.setattr(wireguard, "status", lambda: {"active": False, "interfaces": []})
+    monkeypatch.setattr(killswitch, "status", lambda: {"active": False})
     fake_run["set"](["anonsurf", "status"], (0, "AnonSurf: inactive\n", ""))
     fake_run["set"](["anonsurf", "start"], (1, "", "iptables failed"))
     res = anonymity.start_anonsurf()

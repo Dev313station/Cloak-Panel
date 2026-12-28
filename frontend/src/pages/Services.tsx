@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { Play, RotateCw, Server, Square, TriangleAlert } from 'lucide-react'
 import { api } from '../api'
 import type { ServiceInfo, ServiceState, ServicesPayload } from '../types'
-import { ErrorBox, Hint, Panel, Spinner } from '../components/Cards'
+import { ErrorBox, Hint, Panel, Spinner, Warn } from '../components/Cards'
 import { fmtBytes, fmtRelative } from '../lib/format'
 import { useT } from '../i18n'
 
@@ -92,6 +93,45 @@ export function ServicesPage() {
             {msg.text}
           </p>
         )}
+      </Panel>
+
+      <Panel
+        title={t('طبقات الإخفاء')}
+        hint={t('طبقات الإخفاء (ليست وحدات systemd)')}
+        action={
+          <Link
+            to="/advisor"
+            className="rounded-lg border border-lime-500/30 bg-lime-500/10 px-2.5 py-1.5 text-xs font-semibold text-lime-200 hover:bg-lime-500/20"
+          >
+            {t('المساعد الذكي')} ←
+          </Link>
+        }
+      >
+        {q.data.layer_conflict && (
+          <div className="mb-3">
+            <Warn>{t('تعارض: WireGuard و AnonSurf نشطان معاً — أوقف إحداهما')}</Warn>
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {q.data.layers.map((l) => {
+            const ui = STATE_UI[l.state] ?? STATE_UI.unknown
+            return (
+              <article key={l.id} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-slate-100">{l.label}</span>
+                  <span className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${ui.c}`}>● {t(ui.k)}</span>
+                </div>
+                <p className="mt-2 text-[11px] leading-6 text-slate-400">{l.detail}</p>
+                <Link
+                  to={l.page}
+                  className="mt-2 inline-flex items-center rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:bg-slate-800/60"
+                >
+                  {t('عرض الصفحة')} ←
+                </Link>
+              </article>
+            )
+          })}
+        </div>
       </Panel>
 
       <div className="grid gap-3 lg:grid-cols-2">

@@ -66,10 +66,73 @@ def _root_encrypted() -> dict[str, Any]:
     return roots
 
 
+# id -> (fix_ar, fix_en, page route). One hint per check so a failing page can
+# tell the user what to do and where to go, without guessing in the UI.
+_FIXES: dict[str, tuple[str, str, str]] = {
+    "anonymity": (
+        "شغّل WireGuard مع kill-switch أو AnonSurf — طبقة واحدة فقط في كل مرة.",
+        "Start WireGuard with kill-switch or AnonSurf — one layer at a time.",
+        "/wireguard",
+    ),
+    "dns": (
+        "فعّل DNS المشفّر (dnscrypt-proxy) من صفحة DNS أو شغّل AnonSurf.",
+        "Enable encrypted DNS (dnscrypt-proxy) from the DNS page or start AnonSurf.",
+        "/dns",
+    ),
+    "route": (
+        "شغّل نفق WireGuard كامل (AllowedIPs = 0.0.0.0/0) من صفحة WireGuard.",
+        "Bring up a full WireGuard tunnel (AllowedIPs = 0.0.0.0/0) from the WireGuard page.",
+        "/wireguard",
+    ),
+    "ipv6": (
+        "عطّل IPv6 على الوصلة (sysctl net.ipv6.conf.all.disable_ipv6=1) أو استخدم نفقاً يحجب ::/0.",
+        "Disable IPv6 on the uplink (sysctl net.ipv6.conf.all.disable_ipv6=1) or use a tunnel that routes ::/0.",
+        "/wireguard",
+    ),
+    "mac": (
+        "عيّن policy=random أو stable للاتصال النشط ثم أعد الاتصال من صفحة الهوية.",
+        "Set policy=random or stable for the active connection and reconnect from the Identity page.",
+        "/identity",
+    ),
+    "killswitch": (
+        "فعّل kill-switch من صفحة WireGuard — يعمل الآن حتى بلا نفق نشط.",
+        "Enable the kill-switch from the WireGuard page — it now works even without an active tunnel.",
+        "/wireguard",
+    ),
+    "swap": (
+        "swap غير مشفّر: عطّله مؤقتاً (swapoff) أو استخدم swap مشفّراً أو zram.",
+        "Unencrypted swap: turn it off (swapoff) or use encrypted swap or zram.",
+        "/guide",
+    ),
+    "disk": (
+        "اللوحة لا تشفّر الأقراص — خطّط لتشفير كامل للقرص (LUKS) أو خزّن الحساس في وحدة مشفّرة.",
+        "The panel does not encrypt disks — plan full-disk encryption (LUKS) or keep sensitive data in an encrypted volume.",
+        "/guide",
+    ),
+    "firejail": (
+        "ثبّت firejail (المرحلة 10 من التنصيب) وشغّل المتصفح عبره من صفحة المتصفحات.",
+        "Install firejail (install phase 10) and launch browsers through it from the Browsers page.",
+        "/browsers",
+    ),
+}
+
+_LEVELS = ((80.0, "protected"), (50.0, "partial"), (20.0, "exposed"), (0.0, "critical"))
+_BAND = {"protected": "good", "partial": "warn", "exposed": "bad", "critical": "bad"}
+
+
+def _level(score: float) -> str:
+    for threshold, name in _LEVELS:
+        if score >= threshold:
+            return name
+    return "critical"
+
+
 def _check(cid: str, kind: str, status: str, weight: int, title: str, title_en: str,
            detail: str, detail_en: str) -> dict[str, Any]:
+    fix, fix_en, page = _FIXES.get(cid, ("", "", ""))
     return {"id": cid, "kind": kind, "status": status, "weight": weight,
-            "title": title, "title_en": title_en, "detail": detail, "detail_en": detail_en}
+            "title": title, "title_en": title_en, "detail": detail, "detail_en": detail_en,
+            "fix": fix, "fix_en": fix_en, "page": page}
 
 
 def local_checks() -> list[dict[str, Any]]:
@@ -224,19 +287,24 @@ def assess(lang: str = "ar") -> dict[str, Any]:
     total = sum(c["weight"] for c in checks if c["status"] in ("pass", "warn", "fail"))
     earned = sum(c["weight"] for c in checks if c["status"] == "pass")
     score = round(100.0 * earned / total, 1) if total else 0.0
-    if score >= 80:
-        band = "good"
-    elif score >= 50:
-        band = "warn"
+    level = _level(score)
+    band = _BAND[level]
+    en = lang == "en"
+    if any(c["status"] == "fail" for c in checks) or level in ("exposed", "critical"):
+        verdict = "exposed"
+    elif any(c["status"] == "warn" for c in checks):
+        verdict = "partial"
     else:
-        band = "bad"
+        verdict = "protected"
     out_checks = []
     for c in checks:
         d = dict(c)
-        if lang == "en":
-            d["title"], d["detail"] = c["title_en"], c["detail_en"]
+        if en:
+            d["title"], d["detail"], d["fix"] = c["title_en"], c["detail_en"], c["fix_en"]
         out_checks.append(d)
-    return {"score": score, "band": band, "checks": out_checks, "time": db.now_iso(), "lang": lang}
+    return {"score": score, "band": band, "level": level, "verdict": verdict,
+            "earned_weight": earned, "max_weight": total,
+            "checks": out_checks, "time": db.now_iso(), "lang": lang}
 
 
 def online_check(lang: str = "ar") -> dict[str, Any]:

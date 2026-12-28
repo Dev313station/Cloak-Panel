@@ -1,0 +1,18 @@
+[Unit]
+Description=Cloak Panel danger notifications (advisor notices -> panel + desktop)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/cloak-panel/backend
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/cloak-panel/api.env
+ExecStart=/opt/cloak-panel/venv/bin/python -m app.notify
+TimeoutStartSec=60
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+ReadWritePaths=/var/lib/cloak-panel

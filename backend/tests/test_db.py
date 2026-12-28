@@ -52,6 +52,28 @@ def test_approval_expiry():
     assert db.consume_approval(ap["token"], "run-1", "journal") is False
 
 
+def test_notifications_crud_and_prune():
+    r1 = db.add_notification({
+        "dedupe_key": "check.anonymity", "severity": "critical", "title": "عنوان",
+        "title_en": "title", "detail": "تفاصيل", "detail_en": "detail", "fix": "إصلاح",
+        "fix_en": "fix", "page": "/wireguard", "action_json": "", "desktop_sent": 1,
+    })
+    assert db.unread_notifications() == 1
+    rows = db.list_notifications(10)
+    assert rows[0]["id"] == r1["id"] and rows[0]["read"] == 0 and rows[0]["desktop_sent"] == 1
+    assert db.mark_notification_read(r1["id"]) is True
+    assert db.unread_notifications() == 0
+    assert db.mark_notification_read(99999) is False
+    db.add_notification({"dedupe_key": "x", "severity": "high", "title": "t2"})
+    db.add_notification({"dedupe_key": "y", "severity": "high", "title": "t3"})
+    assert db.unread_notifications() == 2
+    assert db.mark_all_notifications_read() == 2
+    assert db.unread_notifications() == 0
+    for i in range(505):
+        db.add_notification({"dedupe_key": f"k{i}", "severity": "high", "title": "t"})
+    assert len(db.list_notifications(1000)) == 500
+
+
 def test_evidence_rows():
     row = db.add_evidence("run-1", "snapshot.before", "/tmp/before.json", "abc", note="n")
     rows = db.list_evidence("run-1")

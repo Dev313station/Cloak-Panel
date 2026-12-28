@@ -78,6 +78,52 @@ def list_services(lang: str = "ar") -> list[dict[str, Any]]:
     return [describe(spec, lang) for spec in SERVICES]
 
 
+def layers_payload(lang: str = "ar") -> dict[str, Any]:
+    """Status of the concealment layers (not systemd units) + conflict flag."""
+    from . import anonymity, dns, killswitch, wireguard
+    en = lang == "en"
+    wg = wireguard.status()
+    ifaces = wg.get("interfaces", [])
+    names = [i["name"] for i in ifaces]
+    fresh = any(i.get("handshake_fresh") for i in ifaces)
+    anon = anonymity.anonsurf_status()
+    anon_active = bool(anon.get("anonsurf"))
+    ks = killswitch.status()
+    ks_active = bool(ks.get("active"))
+    dns_st = dns.status()
+
+    def pick(ar: str, en_text: str) -> str:
+        return en_text if en else ar
+
+    wg_detail = (
+        pick(f"النفق: {', '.join(names)}" + (" — مصافحة حديثة" if fresh else " — بلا مصافحة حديثة"),
+             f"Tunnel: {', '.join(names)}" + (" — fresh handshake" if fresh else " — no fresh handshake"))
+        if names else pick("لا نفق نشط", "No active tunnel")
+    )
+    ks_iface = ks.get("wg_iface")
+    ks_detail = (
+        pick(f"الواجهة المحمية: {ks_iface}", f"Protected interface: {ks_iface}") if ks_iface
+        else pick("بلا واجهة — كل الحركة محجوبة عدا loopback وDHCP والمختبر",
+                  "No interface — everything blocked except loopback, DHCP and labs")
+    ) if ks_active else pick("غير مفعّل", "Disabled")
+    dns_names = ", ".join(dns_st.get("resolv_nameservers") or []) or pick("غير معروف", "unknown")
+
+    layers = [
+        {"id": "wireguard", "label": "WireGuard", "state": "running" if names else "stopped",
+         "detail": wg_detail, "page": "/wireguard"},
+        {"id": "anonsurf", "label": "AnonSurf / Tor",
+         "state": "running" if anon_active else ("stopped" if anon.get("installed") else "not-installed"),
+         "detail": pick("Tor نشط عبر AnonSurf", "Tor active via AnonSurf") if anon_active
+         else pick("AnonSurf غير نشط", "AnonSurf is not active"), "page": "/anonymity"},
+        {"id": "killswitch", "label": pick("kill-switch", "kill-switch"),
+         "state": "running" if ks_active else "stopped", "detail": ks_detail, "page": "/wireguard"},
+        {"id": "dns", "label": pick("DNS مشفّر", "Encrypted DNS"),
+         "state": "running" if dns_st.get("service_active") else "stopped",
+         "detail": pick(f"resolv.conf: {dns_names}", f"resolv.conf: {dns_names}"), "page": "/dns"},
+    ]
+    return {"layers": layers, "layer_conflict": bool(names) and anon_active}
+
+
 def act(service_id: str, action: str, lang: str = "ar") -> dict[str, Any]:
     spec = BY_ID[service_id]
     if not _UNIT_RE.match(spec["unit"]):

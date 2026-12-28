@@ -21,7 +21,8 @@
 | الهوية (MAC) | سياسة عشوائية العناوين لكل اتصال وتغيير يدوي | `nmcli`، `macchanger` |
 | DNS مشفّر | تشغيل dnscrypt-proxy مع نسخة احتياطية من `/etc/resolv.conf` وrollback | `dnscrypt-proxy` |
 | المتصفحات + firejail | كشف Firefox / Mullvad / Tor Browser، التحقق من ملفات العزل، ومعاينة أمر التشغيل | `firejail` |
-| فحص الانكشاف | تسعة فحوصات موزونة + فحص IP اختياري صريح (`ipinfo.io`) | — |
+| فحص الانكشاف | تسعة فحوصات موزونة مع درجة كشف 0–100 ومستوى وحكم صريح وتلميحات إصلاح + فحص IP اختياري صريح (`ipinfo.io`) | — |
+| المساعد الذكي والتنبيهات | ملاحظات وإجراءات من حالة اللوحة (`/api/advisor`)، جرس في اللوحة وتنبيهات سطح مكتب عبر `notify-send` للحالات الحرجة/المرتفعة | `notify-send` |
 | محو الأثر | فحص → خطة → **موافقة بشرية** → تنظيف → دليل قبل/بعد | `journalctl`، `shred`، `fstrim` |
 | جلسة بلا أثر | مساحة tmpfs في الذاكرة، معاينة تشغيل المتصفح، ومحو عند الإيقاف | `mount`، `systemd-run` |
 | التحقق بعد الجلسة | إعادة فحص البقايا بعد الجلسة أو بعد التنظيف | — |
@@ -38,7 +39,7 @@
   - التوكن في `/etc/cloak-panel/token` (صلاحية 600، root فقط).
 - **الواجهة** — React 18 + TypeScript + Vite 6 + Tailwind v4 + TanStack Query.
   الصفحات: نظرة عامة، WireGuard، الإخفاء، الهوية، DNS، المتصفحات، الانكشاف،
-  محو الأثر، الجلسة، الخدمات، التحديثات، الدليل. العربية افتراضية والإنجليزية
+  محو الأثر، الجلسة، الخدمات، المساعد الذكي، التحديثات، الدليل. العربية افتراضية والإنجليزية
   بمفتاح تبديل (`localStorage.cp_lang`، `localStorage.cp_token`).
 - **التخزين** — `/var/lib/cloak-panel/panel.db` (سلسلة تدقيق hash-chained،
   الموافقات، الدليل)، `/var/lib/cloak-panel/evidence/<run_id>/`، مساحات الجلسات
@@ -66,10 +67,15 @@
 ## الضمانات والحدود
 
 - **kill-switch** جدول `inet cloak_killswitch` فقط، ويستثني `lo` وواجهة النفق
+  (أول إعداد `/etc/wireguard/*.conf` عند غياب نفق نشط؛ و`iface` اختياري في الطلب)
   وDHCP وواجهات/شبكات المختبر (`aitools-lab`، `vboxnet`، `virbr`، `docker`،
-  `podman`، `10.90.0.0/24`، `192.168.56.0/24`).
-- **تعارض متبادل:** لا يعمل AnonSurf مع WireGuard نشط (والعكس)، ولا يُفعَّل DNS
-  المشفّر مع AnonSurf نشط.
+  `podman`، `10.90.0.0/24`، `192.168.56.0/24`). يمكن تفعيله بلا نفق نشط
+  (fail-closed: تُحجب بقية الحركة الخارجية)، وإنزال النفق **لا** يزيله — يُعطَّل
+  يدوياً أو من تدفق الانتقال إلى AnonSurf.
+- **تعارض متبادل:** لا يعمل AnonSurf مع WireGuard نشط (والعكس)؛ الخلفية تبقى
+  ترفض (`409` مع `conflict`)، والواجهة تعرض تأكيد إيقاف الطبقة الأخرى (وتعطيل
+  kill-switch عند الانتقال إلى AnonSurf) قبل التشغيل. ولا يُفعَّل DNS المشفّر مع
+  AnonSurf نشط.
 - **WireGuard:** لا تُعاد المفاتيح الخاصة أو preshared عبر API. وإذا فشل
   kill-switch بعد `wg-quick up` يُلغى النفق تلقائياً.
 - **المتصفحات** لا تُشغَّل من الـ API إطلاقاً — تعرض اللوحة الأمر فقط.
@@ -91,6 +97,8 @@ sudo bash install/install.sh --phase 90                # تحقق قراءة ف�
 # أو كل المراحل: sudo bash install/install.sh --all
 ```
 
+- المرحلة 85 تثبّت مؤقّتين: `cloak-panel-updates.timer` (يومياً 09:15) و
+  `cloak-panel-notify.timer` (كل 60 ثانية، `python -m app.notify`).
 - المرحلة 90 تقرأ الحالة فقط. طلبا POST الوحيدان فيها فحصان مقصودان
   (`/api/trace/run` و`/api/trace/approve` بلا خطة) يجب أن يُرفضا بـ `422` ولا
   يُنشئا شيئاً.
@@ -110,6 +118,22 @@ sudo bash install/install.sh --phase 90                # تحقق قراءة ف�
 `POST /api/updates/refresh` (`cloak-panel update-check`). أوقف فحص GitHub بـ
 `CP_PANEL_UPDATE_CHECK=0`. الترقية يدوية دائماً: `git pull` ثم المراحل `70` و`80`
 و`90`.
+
+## المساعد الذكي وتنبيهات الخطر
+
+- `GET /api/advisor` يبني ملاحظات وإجراءات آمنة بنقرة واحدة من حالة اللوحة
+  الحيّة (WireGuard، AnonSurf، kill-switch، DNS، الخدمات، الانكشاف) بشدّات
+  `critical`/`high`/`medium`/`info`.
+- `cloak-panel-notify.timer` يشغّل `python -m app.notify` كل 60 ثانية. كل ملاحظة
+  نشطة من نوع `critical`/`high` تُخزَّن في جدول `notification` (مع تقليم إلى 500
+  صف)، وتُسجَّل في سلسلة التدقيق (`notify.danger`)، وتُرسل إلى سطح المكتب عبر
+  `notify-send` بمستخدم سطح المكتب (`runuser` بلا shell). التنبيهات تُمنع تكرارها
+  لكل حالة بمهلة 6 ساعات (`CP_NOTIFY_COOLDOWN=21600`) وتُصفَّر عند زوال الحالة.
+  عطّل تنبيهات سطح المكتب بـ `CP_NOTIFY_DESKTOP=0` في `/etc/cloak-panel/api.env`
+  (ويبقى جرس اللوحة يعمل).
+- النقاط: `GET /api/notifications` (`{unread, items}`)،
+  `POST /api/notifications/{id}/read`، `POST /api/notifications/read-all`.
+  الجرس في الترويسة يستعلم كل 15 ثانية ويعرض تنبيهاً منبثقاً للإشعارات الجديدة.
 
 ## التطوير
 

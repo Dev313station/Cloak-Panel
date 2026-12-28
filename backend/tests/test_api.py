@@ -28,7 +28,7 @@ def test_security_headers_present():
 @pytest.mark.parametrize("path", [
     "/api/overview", "/api/wireguard", "/api/anonymity", "/api/mac", "/api/dns",
     "/api/browsers", "/api/opsec", "/api/trace/scan", "/api/session", "/api/services",
-    "/api/updates", "/api/audit",
+    "/api/updates", "/api/audit", "/api/advisor", "/api/notifications",
 ])
 def test_protected_endpoints_require_token(path):
     assert client.get(path).status_code == 401
@@ -55,6 +55,104 @@ def test_overview_shape(token_headers, monkeypatch):
     for key in ("wireguard", "anonymity", "killswitch", "dns", "opsec", "session", "audit", "updates"):
         assert key in body
     assert body["audit"]["ok"] is True
+    # old opsec shape (no level/verdict/weights) must not break the overview
+    assert body["opsec"]["level"] is None and body["opsec"]["verdict"] is None
+
+
+def test_wireguard_and_anonymity_layer_payloads(token_headers, monkeypatch):
+    monkeypatch.setattr(wireguard, "status", lambda: {
+        "available": True, "active": True, "interfaces": [{"name": "wg0", "handshake_fresh": True}], "detail": ""})
+    monkeypatch.setattr(wireguard, "list_configs", lambda: [])
+    monkeypatch.setattr(anonymity, "anonsurf_status", lambda: {"installed": True, "anonsurf": True, "tor": True})
+    monkeypatch.setattr(anonymity, "proxychains_status", lambda: {"installed": True})
+    monkeypatch.setattr(killswitch, "status", lambda: {"active": True, "wg_iface": "wg0"})
+    wg = client.get("/api/wireguard", headers=token_headers).json()
+    assert wg["anonymity"] == {"anonsurf": True, "tor": True}
+    an = client.get("/api/anonymity", headers=token_headers).json()
+    assert an["wireguard_interfaces"] == ["wg0"]
+    assert an["killswitch_active"] is True
+
+
+def test_services_includes_layers(token_headers, monkeypatch):
+    monkeypatch.setattr(services, "list_services", lambda lang="ar": [])
+    monkeypatch.setattr(services, "layers_payload", lambda lang="ar": {
+        "layers": [{"id": "wireguard", "label": "WireGuard", "state": "stopped",
+                    "detail": "", "page": "/wireguard"}],
+        "layer_conflict": False,
+    })
+    body = client.get("/api/services", headers=token_headers).json()
+    assert body["services"] == []
+    assert body["layers"][0]["id"] == "wireguard"
+    assert body["layer_conflict"] is False
+
+
+def test_killswitch_without_tunnel_uses_first_config(token_headers, monkeypatch):
+    captured = {}
+
+    def fake_apply(iface, lan_iface=None):
+        captured["iface"] = iface
+        return {"ok": True, "wg_iface": iface}
+
+    monkeypatch.setattr(killswitch, "apply", fake_apply)
+    monkeypatch.setattr(wireguard, "status", lambda: {"active": False, "interfaces": []})
+    monkeypatch.setattr(wireguard, "list_configs", lambda: [{"name": "wg1"}])
+    r = client.post("/api/wireguard/killswitch/on", headers=token_headers, json={})
+    assert r.status_code == 200 and captured["iface"] == "wg1"
+    # nothing configured -> standalone mode (None)
+    monkeypatch.setattr(wireguard, "list_configs", lambda: [])
+    r2 = client.post("/api/wireguard/killswitch/on", headers=token_headers, json={})
+    assert r2.status_code == 200 and captured["iface"] is None
+    # explicit iface wins
+    r3 = client.post("/api/wireguard/killswitch/on", headers=token_headers, json={"iface": "wg9"})
+    assert r3.status_code == 200 and captured["iface"] == "wg9"
+
+
+def test_advisor_endpoint_translates(token_headers, monkeypatch):
+    from app import advisor
+    notice = {"id": "check.mac", "severity": "medium", "title": "عنوان", "title_en": "Title",
+              "detail": "تفاصيل", "detail_en": "Detail", "fix": "إصلاح", "fix_en": "Fix",
+              "page": "/identity",
+              "action": {"label": "زر", "label_en": "Button", "confirm": "؟", "confirm_en": "?",
+                         "method": "POST", "path": "/api/x"}}
+    payload = {"time": "now", "lang": "ar", "score": 50.0, "band": "warn", "level": "partial",
+               "verdict": "partial", "earned_weight": 50, "max_weight": 100,
+               "counts": {"critical": 0, "high": 0, "medium": 1, "info": 0}, "notices": [notice]}
+    monkeypatch.setattr(advisor, "payload", lambda lang="ar": json.loads(json.dumps(payload)))
+    ar = client.get("/api/advisor", headers=token_headers).json()
+    assert ar["notices"][0]["title"] == "عنوان"
+    assert ar["notices"][0]["action"]["label"] == "زر"
+    assert "title_en" not in ar["notices"][0]
+    en = client.get("/api/advisor", headers={**token_headers, "Accept-Language": "en"}).json()
+    assert en["notices"][0]["title"] == "Title"
+    assert en["notices"][0]["fix"] == "Fix"
+    assert en["notices"][0]["action"]["label"] == "Button"
+
+
+def test_notifications_endpoints(token_headers, monkeypatch):
+    r0 = client.get("/api/notifications", headers=token_headers).json()
+    assert r0["unread"] == 0 and r0["items"] == []
+    row = db.add_notification({
+        "dedupe_key": "conflict.layers", "severity": "critical", "title": "عنوان",
+        "title_en": "Title", "detail": "تفاصيل", "detail_en": "Detail", "fix": "إصلاح",
+        "fix_en": "Fix", "page": "/anonymity", "desktop_sent": 1,
+        "action_json": json.dumps({"label": "زر", "label_en": "Button", "confirm": "؟",
+                                   "confirm_en": "?", "method": "POST", "path": "/api/y"}),
+    })
+    body = client.get("/api/notifications", headers=token_headers).json()
+    assert body["unread"] == 1
+    item = body["items"][0]
+    assert item["id"] == row["id"] and item["read"] is False and item["desktop_sent"] is True
+    assert item["action"] == {"label": "زر", "confirm": "؟", "method": "POST", "path": "/api/y"}
+    en = client.get("/api/notifications", headers={**token_headers, "Accept-Language": "en"}).json()
+    assert en["items"][0]["title"] == "Title"
+    assert en["items"][0]["action"]["label"] == "Button"
+    r1 = client.post(f"/api/notifications/{row['id']}/read", headers=token_headers)
+    assert r1.status_code == 200 and r1.json()["unread"] == 0
+    assert client.post("/api/notifications/99999/read", headers=token_headers).status_code == 404
+    db.add_notification({"dedupe_key": "a", "severity": "high", "title": "a"})
+    db.add_notification({"dedupe_key": "b", "severity": "high", "title": "b"})
+    r2 = client.post("/api/notifications/read-all", headers=token_headers).json()
+    assert r2["marked"] == 2 and r2["unread"] == 0
 
 
 def test_wireguard_invalid_name_rejected(token_headers):

@@ -41,7 +41,7 @@ def _clean_db():
     db.init_db()
     with db._lock:
         con = db.connect()
-        for table in ("audit", "kv", "evidence", "approval"):
+        for table in ("audit", "kv", "evidence", "approval", "notification"):
             con.execute(f"DELETE FROM {table}")
         con.commit()
         con.close()

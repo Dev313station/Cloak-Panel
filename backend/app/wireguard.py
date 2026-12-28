@@ -171,9 +171,8 @@ def up(name: str, use_killswitch: bool = True, lang: str = "ar") -> dict[str, An
 def down(name: str) -> dict[str, Any]:
     if not NAME_RE.match(name or ""):
         return {"ok": False, "detail": "Invalid WireGuard name"}
-    ks_state = db.kv_get("killswitch") or {}
-    if ks_state.get("wg_iface") == name:
-        killswitch.remove()
+    # Fail-closed: the kill-switch stays installed when the tunnel goes down.
+    # The user (or the layer-switch flow for AnonSurf) disables it explicitly.
     rc, out, err = exec_safe.run(["wg-quick", "down", name], timeout=30)
     if rc != 0:
         return {"ok": False, "detail": (err or out or "wg-quick down failed").strip()[:300]}

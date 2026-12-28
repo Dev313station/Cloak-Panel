@@ -8,10 +8,10 @@ set -uo pipefail
 need_root "$@"
 
 log "stopping and disabling panel units"
-for u in cloak-panel-api cloak-panel-updates.timer cloak-panel-updates.service; do
+for u in cloak-panel-notify.timer cloak-panel-notify.service cloak-panel-api cloak-panel-updates.timer cloak-panel-updates.service; do
   systemctl disable --now "$u" >/dev/null 2>&1 || true
 done
-for u in cloak-panel-api.service cloak-panel-updates.service cloak-panel-updates.timer; do
+for u in cloak-panel-api.service cloak-panel-updates.service cloak-panel-updates.timer cloak-panel-notify.service cloak-panel-notify.timer; do
   rm -f "/etc/systemd/system/$u"
 done
 systemctl daemon-reload || true

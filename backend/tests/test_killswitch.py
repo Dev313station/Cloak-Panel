@@ -38,6 +38,28 @@ def test_remove_tolerates_missing_table(fake_run):
     assert db.kv_get("killswitch") is None
 
 
+def test_standalone_ruleset_without_tunnel(monkeypatch):
+    monkeypatch.setattr(killswitch, "lab_interfaces", lambda: ["vboxnet0"])
+    rules = killswitch.build_ruleset(None)
+    assert "oifname \"lo\" accept" in rules
+    assert "oifname \"vboxnet0\" accept" in rules
+    assert "udp sport 68 udp dport 67 accept" in rules
+    assert "policy drop" in rules
+    assert "oifname \"wg0\"" not in rules
+
+
+def test_apply_standalone_without_iface(fake_run):
+    fake_run["set"](["nft", "list"], (0, "table inet cloak_killswitch {}", ""))
+    res = killswitch.apply(None)
+    assert res["ok"] is True and res["wg_iface"] is None
+    assert db.kv_get("killswitch")["wg_iface"] is None
+    assert db.list_audit()[0]["action"] == "killswitch.on"
+    assert db.list_audit()[0]["detail"] == "wg_iface=none"
+    script = [c["input"] for c in fake_run["calls"] if c["argv"][:2] == ["nft", "-f"]][0]
+    assert "oifname \"wg0\"" not in script
+
+
 def test_apply_rejects_bad_iface(fake_run):
     res = killswitch.apply("wg0; rm -rf /")
     assert res["ok"] is False
+    assert killswitch.apply("a" * 16)["ok"] is False

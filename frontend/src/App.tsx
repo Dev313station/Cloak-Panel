@@ -14,6 +14,7 @@ import { ExposurePage } from './pages/Exposure'
 import { TracePage } from './pages/Trace'
 import { SessionPage } from './pages/Session'
 import { ServicesPage } from './pages/Services'
+import { AdvisorPage } from './pages/Advisor'
 import { UpdatesPage } from './pages/Updates'
 import { GuidePage } from './pages/Guide'
 import { useT } from './i18n'
@@ -56,6 +57,7 @@ export function App() {
         <Route path="trace" element={<TracePage />} />
         <Route path="session" element={<SessionPage />} />
         <Route path="services" element={<ServicesPage />} />
+        <Route path="advisor" element={<AdvisorPage />} />
         <Route path="updates" element={<UpdatesPage />} />
         <Route path="guide" element={<GuidePage />} />
       </Route>

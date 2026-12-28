@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom'
 import { ShieldCheck, ShieldHalf, TriangleAlert } from 'lucide-react'
 import { api } from '../api'
 import type { AuditPayload, OverviewPayload } from '../types'
-import { BandBadge } from '../components/Badges'
 import { ErrorBox, Hint, KeyValue, Panel, Spinner } from '../components/Cards'
 import { fmtRelative } from '../lib/format'
+import { LEVEL_KEY, LEVEL_TONE, VERDICT_KEY, VERDICT_TONE } from '../lib/labels'
 import { useT } from '../i18n'
 
 export function OverviewPage() {
@@ -24,7 +24,10 @@ export function OverviewPage() {
   if (q.isLoading) return <Spinner />
   if (q.error || !q.data) return <ErrorBox message={q.error instanceof Error ? q.error.message : t('تعذّر جلب البيانات')} />
   const d = q.data
-  const bandClass = d.opsec.band === 'good' ? 'text-emerald-300' : d.opsec.band === 'warn' ? 'text-amber-300' : 'text-rose-300'
+  const level = d.opsec.level ?? null
+  const verdict = d.opsec.verdict ?? null
+  const levelKey = level ? LEVEL_KEY[level] : d.opsec.band === 'good' ? 'محمي' : d.opsec.band === 'warn' ? 'جزئي' : 'مكشوف'
+  const bandClass = level ? LEVEL_TONE[level] : d.opsec.band === 'good' ? 'text-emerald-300' : d.opsec.band === 'warn' ? 'text-amber-300' : 'text-rose-300'
   const pass = d.opsec.checks.filter((c) => c.status === 'pass').length
   const warn = d.opsec.checks.filter((c) => c.status === 'warn').length
   const fail = d.opsec.checks.filter((c) => c.status === 'fail').length
@@ -41,9 +44,20 @@ export function OverviewPage() {
         <Panel className="lg:col-span-1">
           <div className="flex items-start justify-between">
             <div>
-              <p className="text-xs text-slate-500">{t('درجة الإخفاء')}</p>
-              <p className={`mt-1 text-5xl font-black tabular-nums ${bandClass}`}>{d.opsec.score}</p>
-              <p className="mt-1"><BandBadge band={d.opsec.band} /></p>
+              <p className="text-xs text-slate-500">{t('درجة الكشف')}</p>
+              <p className={`mt-1 text-5xl font-black tabular-nums ${bandClass}`}>
+                {d.opsec.score}<span className="text-lg font-bold text-slate-500">/100</span>
+              </p>
+              <p className="mt-1 flex flex-wrap items-center gap-2">
+                {verdict && (
+                  <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${VERDICT_TONE[verdict]}`}>
+                    {t(VERDICT_KEY[verdict])}
+                  </span>
+                )}
+                <span className={`text-xs font-semibold ${bandClass}`}>
+                  {t('درجة الكشف: {score}/100 — {level}', { score: d.opsec.score, level: t(levelKey) })}
+                </span>
+              </p>
             </div>
             <div className="rounded-2xl bg-slate-800/60 p-3 text-lime-300"><ShieldCheck className="h-6 w-6" /></div>
           </div>
@@ -52,6 +66,9 @@ export function OverviewPage() {
           </div>
           <p className="mt-3 text-[11px] leading-5 text-slate-500">
             {t('الفحوصات: {pass} ناجح، {warn} تحذير، {fail} فشل', { pass, warn, fail })}
+            {typeof d.opsec.earned_weight === 'number' && typeof d.opsec.max_weight === 'number' && (
+              <> · {t('الوزن المكتسب {earned} من {max}', { earned: d.opsec.earned_weight, max: d.opsec.max_weight })}</>
+            )}
           </p>
           <Link to="/exposure" className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-lime-500/30 bg-lime-500/10 px-3 py-1.5 text-xs font-semibold text-lime-200 hover:bg-lime-500/20">
             {t('هل تم كشفي؟')} ←

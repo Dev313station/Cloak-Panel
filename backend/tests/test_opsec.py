@@ -76,6 +76,51 @@ def test_wireguard_without_recent_handshake_warns(monkeypatch):
     assert by["anonymity"]["status"] == "warn"
 
 
+def test_level_and_weights(monkeypatch):
+    _patch_common(monkeypatch, root_enc=True, swap_enc=True, route="wg0")
+    res = opsec.assess()
+    assert res["level"] == "protected" and res["verdict"] == "protected"
+    assert res["max_weight"] > 0 and 0 <= res["earned_weight"] <= res["max_weight"]
+
+
+def test_level_thresholds():
+    assert opsec._level(100) == "protected"
+    assert opsec._level(80) == "protected"
+    assert opsec._level(79.9) == "partial"
+    assert opsec._level(50) == "partial"
+    assert opsec._level(49.9) == "exposed"
+    assert opsec._level(20) == "exposed"
+    assert opsec._level(19.9) == "critical"
+
+
+def test_exposed_verdict_and_level(monkeypatch):
+    _patch_common(monkeypatch, wg_active=False, tor=False, resolv="nameserver 192.168.1.254\n",
+                  route="wlp3s0", cloned="permanent", ks=False, swap_enc=False, root_enc=False, firejail=False)
+    res = opsec.assess()
+    assert res["verdict"] == "exposed"
+    assert res["level"] in ("exposed", "critical")
+    assert res["earned_weight"] < res["max_weight"]
+
+
+def test_partial_verdict(monkeypatch):
+    _patch_common(monkeypatch, root_enc=True, swap_enc=True, route="wg0", cloned="permanent")
+    res = opsec.assess()
+    assert any(c["status"] == "warn" for c in res["checks"])
+    assert res["verdict"] == "partial"
+
+
+def test_every_check_has_fix_and_page(monkeypatch):
+    _patch_common(monkeypatch)
+    res = opsec.assess()
+    for c in res["checks"]:
+        assert c["fix"], c["id"]
+        assert c["page"].startswith("/"), c["id"]
+    en = opsec.assess("en")
+    for c in en["checks"]:
+        assert c["fix"], c["id"]
+        assert not any("\u0600" <= ch <= "\u06ff" for ch in c["fix"]), c["id"]
+
+
 def test_online_check(fake_run, monkeypatch):
     payload = json.dumps({"ip": "203.0.113.9", "city": "Amsterdam", "country": "NL", "org": "AS60068 Example"})
     fake_run["set"](["curl"], (0, payload, ""))

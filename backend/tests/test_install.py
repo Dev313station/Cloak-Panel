@@ -51,6 +51,8 @@ def test_required_install_files_exist():
         "files/cloak-panel-api.service",
         "files/cloak-panel-updates.service",
         "files/cloak-panel-updates.timer",
+        "files/cloak-panel-notify.service",
+        "files/cloak-panel-notify.timer",
         "files/cloak-panel.desktop",
         "files/profiles/firefox.profile",
         "files/profiles/mullvad-browser.profile",
@@ -191,6 +193,23 @@ def test_updates_units_contract():
     assert "Persistent=true" in timer
 
 
+def test_notify_units_contract():
+    svc = (FILES / "cloak-panel-notify.service").read_text(encoding="utf-8")
+    timer = (FILES / "cloak-panel-notify.timer").read_text(encoding="utf-8")
+    assert "WorkingDirectory=/opt/cloak-panel/backend" in svc
+    assert "-m app.notify" in svc
+    assert "Type=oneshot" in svc
+    assert "EnvironmentFile=-/etc/cloak-panel/api.env" in svc
+    assert "ReadWritePaths=/var/lib/cloak-panel" in svc
+    assert "NoNewPrivileges=yes" in svc
+    assert "OnBootSec=45s" in timer
+    assert "OnUnitActiveSec=60s" in timer
+    assert "WantedBy=timers.target" in timer
+    p85 = (INSTALL / "85-updates-watch.sh").read_text(encoding="utf-8")
+    assert "systemctl enable --now cloak-panel-notify.timer" in p85
+    assert "app/notify.py" in p85
+
+
 def test_desktop_entry_contract():
     desktop = (FILES / "cloak-panel.desktop").read_text(encoding="utf-8")
     assert "Exec=/usr/local/bin/cloak-panel open" in desktop
@@ -266,6 +285,14 @@ def test_verify_skips_parrot_only_tools():
     assert "SKIP" in text
 
 
+def test_verify_checks_advisor_and_notifications_read_only():
+    text = (INSTALL / "90-verify.sh").read_text(encoding="utf-8")
+    assert 'expect "advisor API with token (200)" 200 code_auth /api/advisor' in text
+    assert 'expect "notifications API with token (200)" 200 code_auth /api/notifications' in text
+    assert "timer active: cloak-panel-notify.timer" in text
+    assert "/api/notifications/read" not in text
+
+
 def test_verify_checks_ownership_and_modes():
     text = (INSTALL / "90-verify.sh").read_text(encoding="utf-8")
     assert 'okf "state dir mode 700" mode_is "$STATE_DIR" 700' in text
@@ -315,7 +342,8 @@ def test_lib_paths_match_runtime_defaults():
 
 def test_uninstall_targets_all_units_and_keeps_state_by_default():
     text = (INSTALL / "uninstall.sh").read_text(encoding="utf-8")
-    for unit in ("cloak-panel-api", "cloak-panel-updates.timer", "cloak-panel-updates.service"):
+    for unit in ("cloak-panel-api", "cloak-panel-updates.timer", "cloak-panel-updates.service",
+                 "cloak-panel-notify.timer", "cloak-panel-notify.service"):
         assert unit in text
     assert "PURGE_STATE" in text
     assert "cp-orig" in text
@@ -337,6 +365,8 @@ def test_bundle_contains_installer_and_built_ui(tmp_path):
                 "install/files/cloak-panel-api.service",
                 "install/files/cloak-panel-updates.service",
                 "install/files/cloak-panel-updates.timer",
+                "install/files/cloak-panel-notify.service",
+                "install/files/cloak-panel-notify.timer",
                 "install/files/cloak-panel.desktop",
                 "install/files/profiles/firefox.profile",
                 "install/files/profiles/mullvad-browser.profile",

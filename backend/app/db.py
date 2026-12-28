@@ -64,6 +64,22 @@ def init_db() -> None:
                     used INTEGER NOT NULL DEFAULT 0,
                     used_at TEXT
                 );
+                CREATE TABLE IF NOT EXISTS notification (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts TEXT NOT NULL,
+                    dedupe_key TEXT NOT NULL,
+                    severity TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    title_en TEXT NOT NULL DEFAULT '',
+                    detail TEXT NOT NULL DEFAULT '',
+                    detail_en TEXT NOT NULL DEFAULT '',
+                    fix TEXT NOT NULL DEFAULT '',
+                    fix_en TEXT NOT NULL DEFAULT '',
+                    page TEXT NOT NULL DEFAULT '',
+                    action_json TEXT NOT NULL DEFAULT '',
+                    desktop_sent INTEGER NOT NULL DEFAULT 0,
+                    read INTEGER NOT NULL DEFAULT 0
+                );
                 """
             )
             con.commit()
@@ -199,6 +215,94 @@ def list_evidence(run_id: str | None = None, limit: int = 200) -> list[dict[str,
                     (max(1, min(int(limit), 2000)),),
                 ).fetchall()
             return [dict(r) for r in rows]
+        finally:
+            con.close()
+
+
+_NOTIFY_COLS = ("id, ts, dedupe_key, severity, title, title_en, detail, detail_en, "
+                "fix, fix_en, page, action_json, desktop_sent, read")
+_NOTIFY_MAX = 500
+
+
+def add_notification(row: dict[str, Any]) -> dict[str, Any]:
+    """Persist one danger notification and drop the oldest rows past 500."""
+    ts = now_iso()
+    fields = {
+        "ts": ts,
+        "dedupe_key": str(row.get("dedupe_key") or ""),
+        "severity": str(row.get("severity") or "info"),
+        "title": str(row.get("title") or ""),
+        "title_en": str(row.get("title_en") or ""),
+        "detail": str(row.get("detail") or ""),
+        "detail_en": str(row.get("detail_en") or ""),
+        "fix": str(row.get("fix") or ""),
+        "fix_en": str(row.get("fix_en") or ""),
+        "page": str(row.get("page") or ""),
+        "action_json": str(row.get("action_json") or ""),
+        "desktop_sent": int(row.get("desktop_sent") or 0),
+    }
+    with _lock:
+        con = connect()
+        try:
+            cur = con.execute(
+                "INSERT INTO notification (ts, dedupe_key, severity, title, title_en, detail, detail_en, "
+                "fix, fix_en, page, action_json, desktop_sent, read) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                (fields["ts"], fields["dedupe_key"], fields["severity"], fields["title"], fields["title_en"],
+                 fields["detail"], fields["detail_en"], fields["fix"], fields["fix_en"], fields["page"],
+                 fields["action_json"], fields["desktop_sent"]),
+            )
+            con.execute(
+                "DELETE FROM notification WHERE id NOT IN "
+                "(SELECT id FROM notification ORDER BY id DESC LIMIT ?)",
+                (_NOTIFY_MAX,),
+            )
+            con.commit()
+            return {"id": cur.lastrowid, **fields, "read": 0}
+        finally:
+            con.close()
+
+
+def list_notifications(limit: int = 100) -> list[dict[str, Any]]:
+    with _lock:
+        con = connect()
+        try:
+            rows = con.execute(
+                f"SELECT {_NOTIFY_COLS} FROM notification ORDER BY id DESC LIMIT ?",
+                (max(1, min(int(limit), _NOTIFY_MAX)),),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            con.close()
+
+
+def unread_notifications() -> int:
+    with _lock:
+        con = connect()
+        try:
+            row = con.execute("SELECT COUNT(*) AS n FROM notification WHERE read = 0").fetchone()
+            return int(row["n"]) if row else 0
+        finally:
+            con.close()
+
+
+def mark_notification_read(nid: int) -> bool:
+    with _lock:
+        con = connect()
+        try:
+            cur = con.execute("UPDATE notification SET read = 1 WHERE id = ?", (int(nid),))
+            con.commit()
+            return cur.rowcount > 0
+        finally:
+            con.close()
+
+
+def mark_all_notifications_read() -> int:
+    with _lock:
+        con = connect()
+        try:
+            cur = con.execute("UPDATE notification SET read = 1 WHERE read = 0")
+            con.commit()
+            return int(cur.rowcount or 0)
         finally:
             con.close()
 

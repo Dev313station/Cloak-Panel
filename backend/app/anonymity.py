@@ -34,14 +34,22 @@ def anonsurf_status() -> dict[str, Any]:
     return {"installed": True, **parsed, "detail": (err or "").strip()[:200] if rc != 0 else ""}
 
 
-def can_start_anonymity(lang: str = "ar") -> tuple[bool, str]:
-    """Refuse AnonSurf while WireGuard/kill-switch is active."""
-    from . import wireguard
+def can_start_anonymity(lang: str = "ar") -> tuple[bool, str, str]:
+    """Refuse AnonSurf while WireGuard or the kill-switch is active.
+
+    Returns (allowed, message, conflict_code).
+    """
+    from . import killswitch, wireguard
+    en = lang == "en"
     if wireguard.status().get("active"):
-        msg = ("WireGuard is active — stop it before starting AnonSurf" if lang == "en"
+        msg = ("WireGuard is active — stop it before starting AnonSurf" if en
                else "WireGuard نشط — أوقفه قبل تشغيل AnonSurf")
-        return False, msg
-    return True, ""
+        return False, msg, "wireguard"
+    if killswitch.status().get("active"):
+        msg = ("Kill-switch is active — disable it before starting AnonSurf" if en
+               else "kill-switch نشط — عطّله قبل تشغيل AnonSurf")
+        return False, msg, "killswitch"
+    return True, "", ""
 
 
 def start_anonsurf(lang: str = "ar") -> dict[str, Any]:
@@ -49,9 +57,9 @@ def start_anonsurf(lang: str = "ar") -> dict[str, Any]:
     st = anonsurf_status()
     if not st["installed"]:
         return {"ok": False, "detail": "AnonSurf is not installed" if en else "AnonSurf غير مثبّت"}
-    allowed, msg = can_start_anonymity(lang)
+    allowed, msg, conflict = can_start_anonymity(lang)
     if not allowed:
-        return {"ok": False, "conflict": "wireguard", "detail": msg}
+        return {"ok": False, "conflict": conflict, "detail": msg}
     rc, out, err = exec_safe.run(["anonsurf", "start"], timeout=90)
     if rc != 0:
         return {"ok": False, "detail": (err or out or "anonsurf start failed").strip()[:300]}
