@@ -1,4 +1,4 @@
-# Cloak Panel — لوحة الإخفاء والأثر
+# Cloak Panel
 
 A local-first concealment and trace-erasure dashboard for a personal Parrot OS
 machine. Bilingual UI — Arabic (RTL, default) and English (LTR) — with an
