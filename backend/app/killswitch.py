@@ -1,6 +1,7 @@
 """nftables kill-switch: drop outbound traffic except WireGuard + loopback + lab networks."""
 from __future__ import annotations
 
+import ipaddress
 import re
 from pathlib import Path
 from typing import Any
@@ -31,11 +32,41 @@ def lab_interfaces() -> list[str]:
     return [n for n in names if any(n.startswith(pref) for pref in config.LAB_IFACE_PREFIXES)]
 
 
-def build_ruleset(wg_iface: str | None, lan_iface: str | None = None) -> str:
+def _endpoint_rules(allowed_targets: list[tuple[str, int]] | None) -> list[str]:
+    """Explicit UDP exemptions for the WireGuard endpoint(s) only.
+
+    The encrypted WireGuard packets leave via the physical uplink (oifname is
+    not the tunnel), so without these rules the output drop policy would kill
+    the tunnel's own handshake. Only validated IP + port pairs are emitted.
+    """
+    rules: list[str] = []
+    seen: set[tuple[str, int]] = set()
+    for target in allowed_targets or ():
+        try:
+            raw_ip, raw_port = target
+            addr = ipaddress.ip_address(str(raw_ip))
+            port = int(raw_port)
+        except (TypeError, ValueError):
+            continue
+        if (not (1 <= port <= 65535) or addr.is_unspecified or addr.is_multicast
+                or "%" in str(addr) or getattr(addr, "scope_id", None)):
+            continue
+        key = (str(addr), port)
+        if key in seen:
+            continue
+        seen.add(key)
+        fam = "ip6" if addr.version == 6 else "ip"
+        rules.append(f"add rule {TABLE} out {fam} daddr {addr} udp dport {port} accept")
+    return rules
+
+
+def build_ruleset(wg_iface: str | None, lan_iface: str | None = None,
+                  allowed_targets: list[tuple[str, int]] | None = None) -> str:
     """Build an idempotent nft script. Only our own table is touched.
 
     ``wg_iface`` may be None (standalone mode): then only loopback, DHCP and
     lab interfaces/CIDRs are allowed and every other outbound packet is dropped.
+    ``allowed_targets`` adds narrow UDP exemptions for WireGuard endpoints.
     """
     lines = [
         f"add table {TABLE}",
@@ -46,6 +77,7 @@ def build_ruleset(wg_iface: str | None, lan_iface: str | None = None) -> str:
     ]
     if wg_iface:
         lines.append(f"add rule {TABLE} out oifname \"{wg_iface}\" accept")
+    lines.extend(_endpoint_rules(allowed_targets))
     # DHCP renewal on the physical uplink (does not leak user traffic)
     lines.append(f"add rule {TABLE} out udp sport 68 udp dport 67 accept")
     for iface in lab_interfaces():
@@ -70,7 +102,8 @@ def status() -> dict[str, Any]:
     }
 
 
-def apply(wg_iface: str | None, lan_iface: str | None = None) -> dict[str, Any]:
+def apply(wg_iface: str | None, lan_iface: str | None = None,
+          allowed_targets: list[tuple[str, int]] | None = None) -> dict[str, Any]:
     """Install the kill-switch, optionally allowing one WireGuard interface.
 
     With ``wg_iface=None`` this is standalone mode: all outbound traffic except
@@ -82,7 +115,7 @@ def apply(wg_iface: str | None, lan_iface: str | None = None) -> dict[str, Any]:
         iface: str | None = wg_iface
     else:
         iface = None
-    ruleset = build_ruleset(iface, lan_iface or _default_iface())
+    ruleset = build_ruleset(iface, lan_iface or _default_iface(), allowed_targets)
     rc, out, err = exec_safe.run(["nft", "-f", "-"], timeout=15, input_text=ruleset)
     if rc != 0:
         return {"ok": False, "detail": (err or out or "nft failed").strip()[:300]}

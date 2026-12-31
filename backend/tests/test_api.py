@@ -29,6 +29,7 @@ def test_security_headers_present():
     "/api/overview", "/api/wireguard", "/api/anonymity", "/api/mac", "/api/dns",
     "/api/browsers", "/api/opsec", "/api/trace/scan", "/api/session", "/api/services",
     "/api/updates", "/api/audit", "/api/advisor", "/api/notifications", "/api/compatibility",
+    "/api/presets",
 ])
 def test_protected_endpoints_require_token(path):
     assert client.get(path).status_code == 401
@@ -120,8 +121,9 @@ def test_services_includes_layers(token_headers, monkeypatch):
 def test_killswitch_without_tunnel_uses_first_config(token_headers, monkeypatch):
     captured = {}
 
-    def fake_apply(iface, lan_iface=None):
+    def fake_apply(iface, lan_iface=None, allowed_targets=None):
         captured["iface"] = iface
+        captured["targets"] = allowed_targets
         return {"ok": True, "wg_iface": iface}
 
     monkeypatch.setattr(killswitch, "apply", fake_apply)
@@ -136,6 +138,60 @@ def test_killswitch_without_tunnel_uses_first_config(token_headers, monkeypatch)
     # explicit iface wins
     r3 = client.post("/api/wireguard/killswitch/on", headers=token_headers, json={"iface": "wg9"})
     assert r3.status_code == 200 and captured["iface"] == "wg9"
+
+
+def test_presets_endpoints_and_error_mapping(token_headers, monkeypatch):
+    from app import presets
+    payload = {"time": "now", "lang": "ar", "current": None, "wireguard_configs": ["wg0"],
+               "presets": [{"id": "tunnel", "label": "نفق موثوق", "status": "ready"}]}
+    monkeypatch.setattr(presets, "payload",
+                        lambda lang="ar": {**json.loads(json.dumps(payload)), "lang": lang})
+    r = client.get("/api/presets", headers=token_headers)
+    assert r.status_code == 200
+    assert r.json()["presets"][0]["id"] == "tunnel"
+    en = client.get("/api/presets", headers={**token_headers, "Accept-Language": "en"}).json()
+    assert en["lang"] == "en"
+
+    captured = {}
+
+    def fake_apply(preset_id, name=None, lang="ar"):
+        captured.update(preset_id=preset_id, name=name, lang=lang)
+        return {"ok": True, "preset": preset_id, "steps": [], "preset_state": {}}
+
+    monkeypatch.setattr(presets, "apply", fake_apply)
+    r = client.post("/api/presets/tunnel/apply", headers=token_headers, json={"name": "wg1"})
+    assert r.status_code == 200
+    assert captured == {"preset_id": "tunnel", "name": "wg1", "lang": "ar"}
+    r = client.post("/api/presets/tunnel/apply", headers=token_headers)
+    assert r.status_code == 200 and captured["name"] is None
+
+    monkeypatch.setattr(presets, "apply",
+                        lambda preset_id, name=None, lang="ar": {"ok": False, "error": "busy", "detail": "busy"})
+    assert client.post("/api/presets/tunnel/apply", headers=token_headers).status_code == 409
+    monkeypatch.setattr(presets, "apply",
+                        lambda preset_id, name=None, lang="ar": {"ok": False, "error": "unknown_preset", "detail": "?"})
+    assert client.post("/api/presets/nope/apply", headers=token_headers).status_code == 422
+    monkeypatch.setattr(presets, "apply", lambda preset_id, name=None, lang="ar": {
+        "ok": False, "error": "verify_failed", "detail": "x", "preset": "tunnel",
+        "steps": [{"layer": "wireguard", "action": "up", "ok": False, "detail": "", "label": "WireGuard"}],
+        "rollback": [{"layer": "killswitch", "action": "remove", "ok": True, "detail": ""}]})
+    r = client.post("/api/presets/tunnel/apply", headers=token_headers)
+    assert r.status_code == 409
+    body = r.json()
+    assert body["ok"] is False and body["detail"] == "x"
+    assert body["steps"][0]["layer"] == "wireguard"
+    assert body["rollback"][0]["layer"] == "killswitch"
+
+    monkeypatch.setattr(presets, "stop",
+                        lambda preset_id, lang="ar": {"ok": True, "preset": preset_id, "steps": []})
+    r = client.post("/api/presets/tor/stop", headers=token_headers)
+    assert r.status_code == 200 and r.json()["preset"] == "tor"
+    monkeypatch.setattr(presets, "stop",
+                        lambda preset_id, lang="ar": {"ok": False, "error": "busy", "detail": "busy"})
+    assert client.post("/api/presets/tor/stop", headers=token_headers).status_code == 409
+    monkeypatch.setattr(presets, "stop",
+                        lambda preset_id, lang="ar": {"ok": False, "error": "unknown_preset", "detail": "?"})
+    assert client.post("/api/presets/nope/stop", headers=token_headers).status_code == 422
 
 
 def test_advisor_endpoint_translates(token_headers, monkeypatch):

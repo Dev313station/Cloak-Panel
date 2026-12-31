@@ -443,6 +443,77 @@ export interface CompatibilityPayload {
   active_conflicts: ActiveConflict[]
 }
 
+export type PresetStatus = 'active' | 'partial' | 'ready' | 'blocked'
+
+export interface PresetLayer {
+  id: string
+  label: string
+  active: boolean
+  available: boolean
+  optional: boolean
+}
+
+export interface PresetCompanion {
+  id: string
+  label: string
+}
+
+export interface PresetStepPlan {
+  layer: string
+  label: string
+}
+
+export interface PresetPlan {
+  start: PresetStepPlan[]
+  stop: PresetStepPlan[]
+  warnings: string[]
+  wireguard_config: string | null
+}
+
+export interface PresetItem {
+  id: string
+  label: string
+  desc: string
+  pros: string[]
+  cons: string[]
+  status: PresetStatus
+  reason: string
+  layers: PresetLayer[]
+  companions: PresetCompanion[]
+  plan: PresetPlan
+  can_apply: boolean
+}
+
+export interface PresetsPayload {
+  time: string
+  lang: string
+  current: string | null
+  presets: PresetItem[]
+  wireguard_configs: string[]
+}
+
+export interface PresetStepResult {
+  layer: string
+  action: string
+  ok: boolean
+  detail: string
+  label: string
+}
+
+export interface PresetRollbackResult {
+  ok: boolean
+  detail: string
+}
+
+export interface PresetActionResponse {
+  ok: boolean
+  preset: string
+  steps: PresetStepResult[]
+  preset_state?: PresetItem
+  already_active?: boolean
+  rollback?: PresetRollbackResult[]
+}
+
 export interface ToolRow {
   package: string
   label: string

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +13,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import (advisor, anonymity, browsers, compatibility, config, db, dns, exec_safe, i18n,
-               killswitch, mac, opsec, services, session, trace, updates, version, wireguard)
+               killswitch, layerlock, mac, opsec, presets, services, session, trace, updates,
+               version, wireguard)
 
 log = logging.getLogger("api")
 
@@ -110,11 +111,27 @@ def _fail(res: dict[str, Any], lang: str, status: int | None = None) -> HTTPExce
             status = 403
         elif code in ("session_active", "conflict", "wireguard", "anonsurf", "killswitch", "dnscrypt"):
             status = 409
-        elif code in ("plan_expired", "no_categories", "unknown_category", "not_restricted", "invalid"):
+        elif code in ("plan_expired", "no_categories", "unknown_category", "not_restricted",
+                      "invalid", "unknown_preset"):
             status = 422
         else:
             status = 409
     return HTTPException(status_code=status, detail=detail)
+
+
+@contextmanager
+def _layer_guard(lang: str) -> Any:
+    """Serialize direct layer mutations with preset operations (non-blocking)."""
+    if not layerlock.try_acquire():
+        raise HTTPException(
+            status_code=409,
+            detail=("Another layer operation is running — wait for it to finish" if lang == "en"
+                    else "عملية طبقة أخرى قيد التنفيذ — انتظر اكتمالها"),
+        )
+    try:
+        yield
+    finally:
+        layerlock.release()
 
 
 # ---------------- public ----------------
@@ -177,18 +194,20 @@ def wireguard_up(name: str, payload: dict[str, Any] | None = None,
     p = payload or {}
     if not wireguard.NAME_RE.match(name or ""):
         raise _fail({"error": "invalid", "detail": "Invalid WireGuard name"}, lang)
-    res = wireguard.up(name, use_killswitch=_truthy(p.get("killswitch", True)), lang=lang)
-    if not res.get("ok"):
-        raise _fail(res, lang)
-    return res
+    with _layer_guard(lang):
+        res = wireguard.up(name, use_killswitch=_truthy(p.get("killswitch", True)), lang=lang)
+        if not res.get("ok"):
+            raise _fail(res, lang)
+        return res
 
 
 @app.post("/api/wireguard/{name}/down", dependencies=[Depends(require_token)])
 def wireguard_down(name: str, lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
-    res = wireguard.down(name)
-    if not res.get("ok"):
-        raise _fail(res, lang)
-    return res
+    with _layer_guard(lang):
+        res = wireguard.down(name)
+        if not res.get("ok"):
+            raise _fail(res, lang)
+        return res
 
 
 @app.post("/api/wireguard/killswitch/{action}", dependencies=[Depends(require_token)])
@@ -197,28 +216,30 @@ def killswitch_action(action: str, payload: dict[str, Any] | None = None,
     en = lang == "en"
     if action not in ("on", "off"):
         raise HTTPException(status_code=422, detail="Action must be on or off" if en else "الإجراء يجب أن يكون on أو off")
-    if action == "off":
-        res = killswitch.remove()
-    else:
-        p = payload or {}
-        iface = str(p.get("iface") or "").strip()
-        if not iface:
-            st = wireguard.status()
-            if st["interfaces"]:
-                iface = st["interfaces"][0]["name"]
-            else:
-                # No live tunnel: fall back to the first configured endpoint so the
-                # tunnel interface is allowed as soon as it comes up, or None
-                # (standalone mode) when nothing is configured at all.
-                try:
-                    cfgs = wireguard.list_configs()
-                except Exception:
-                    cfgs = []
-                iface = str(cfgs[0]["name"]) if cfgs else ""
-        res = killswitch.apply(iface or None)
-    if not res.get("ok"):
-        raise _fail(res, lang)
-    return res
+    with _layer_guard(lang):
+        if action == "off":
+            res = killswitch.remove()
+        else:
+            p = payload or {}
+            iface = str(p.get("iface") or "").strip()
+            if not iface:
+                st = wireguard.status()
+                if st["interfaces"]:
+                    iface = st["interfaces"][0]["name"]
+                else:
+                    # No live tunnel: fall back to the first configured endpoint so the
+                    # tunnel interface is allowed as soon as it comes up, or None
+                    # (standalone mode) when nothing is configured at all.
+                    try:
+                        cfgs = wireguard.list_configs()
+                    except Exception:
+                        cfgs = []
+                    iface = str(cfgs[0]["name"]) if cfgs else ""
+            targets = wireguard.endpoints_for(iface) if iface else None
+            res = killswitch.apply(iface or None, allowed_targets=targets)
+        if not res.get("ok"):
+            raise _fail(res, lang)
+        return res
 
 
 # ---------------- anonymity ----------------
@@ -238,10 +259,11 @@ def anonsurf_action(action: str, lang: str = Depends(i18n.get_lang)) -> dict[str
     en = lang == "en"
     if action not in ("start", "stop"):
         raise HTTPException(status_code=422, detail="Action must be start or stop" if en else "الإجراء يجب أن يكون start أو stop")
-    res = anonymity.start_anonsurf(lang) if action == "start" else anonymity.stop_anonsurf()
-    if not res.get("ok"):
-        raise _fail(res, lang)
-    return res
+    with _layer_guard(lang):
+        res = anonymity.start_anonsurf(lang) if action == "start" else anonymity.stop_anonsurf()
+        if not res.get("ok"):
+            raise _fail(res, lang)
+        return res
 
 
 # ---------------- MAC ----------------
@@ -285,15 +307,13 @@ def dns_get() -> dict[str, Any]:
 @app.post("/api/dns/{action}", dependencies=[Depends(require_token)])
 def dns_action(action: str, lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
     en = lang == "en"
-    if action == "enable":
-        res = dns.enable(lang)
-    elif action == "disable":
-        res = dns.disable()
-    else:
+    if action not in ("enable", "disable"):
         raise HTTPException(status_code=422, detail="Action must be enable or disable" if en else "الإجراء يجب أن يكون enable أو disable")
-    if not res.get("ok"):
-        raise _fail(res, lang)
-    return res
+    with _layer_guard(lang):
+        res = dns.enable(lang) if action == "enable" else dns.disable()
+        if not res.get("ok"):
+            raise _fail(res, lang)
+        return res
 
 
 # ---------------- browsers / firejail ----------------
@@ -425,21 +445,23 @@ def session_get() -> dict[str, Any]:
 def session_start(payload: dict[str, Any] | None = None, lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
     p = payload or {}
     browser = str(p.get("browser") or "").strip() or None
-    res = session.start(browser=browser, size_mb=p.get("size_mb") or session.DEFAULT_SIZE_MB,
-                        firejail=_truthy(p.get("firejail", True)), lang=lang)
-    if not res.get("ok"):
-        raise _fail(res, lang)
-    return res
+    with _layer_guard(lang):
+        res = session.start(browser=browser, size_mb=p.get("size_mb") or session.DEFAULT_SIZE_MB,
+                            firejail=_truthy(p.get("firejail", True)), lang=lang)
+        if not res.get("ok"):
+            raise _fail(res, lang)
+        return res
 
 
 @app.post("/api/session/stop", dependencies=[Depends(require_token)])
 def session_stop(payload: dict[str, Any] | None = None, lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
     p = payload or {}
-    res = session.stop(reset_swap=_truthy(p.get("reset_swap", False)),
-                       trim=_truthy(p.get("trim", False)), lang=lang)
-    if not res.get("ok"):
-        raise _fail(res, lang)
-    return res
+    with _layer_guard(lang):
+        res = session.stop(reset_swap=_truthy(p.get("reset_swap", False)),
+                           trim=_truthy(p.get("trim", False)), lang=lang)
+        if not res.get("ok"):
+            raise _fail(res, lang)
+        return res
 
 
 # ---------------- services / updates / audit ----------------
@@ -460,11 +482,12 @@ def service_action(service_id: str, action: str, lang: str = Depends(i18n.get_la
             status_code=422,
             detail="Action not allowed (start/stop/restart only)" if en else "إجراء غير مسموح (start/stop/restart فقط)",
         )
-    res = services.act(service_id, action, lang)
-    db.append_audit(f"service.{action}", f"unit={services.BY_ID[service_id]['unit']} ok={bool(res.get('ok'))}")
-    if not res.get("ok"):
-        raise HTTPException(status_code=409, detail=res.get("detail") or ("Command failed" if en else "فشل تنفيذ الأمر"))
-    return res
+    with _layer_guard(lang):
+        res = services.act(service_id, action, lang)
+        db.append_audit(f"service.{action}", f"unit={services.BY_ID[service_id]['unit']} ok={bool(res.get('ok'))}")
+        if not res.get("ok"):
+            raise HTTPException(status_code=409, detail=res.get("detail") or ("Command failed" if en else "فشل تنفيذ الأمر"))
+        return res
 
 
 @app.get("/api/updates", dependencies=[Depends(require_token)])
@@ -482,6 +505,40 @@ def updates_refresh() -> dict[str, Any]:
 @app.get("/api/compatibility", dependencies=[Depends(require_token)])
 def compatibility_get(lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
     return compatibility.payload(lang)
+
+
+# ---------------- presets (device-wide compatible layer combos) ----------------
+
+@app.get("/api/presets", dependencies=[Depends(require_token)])
+def presets_get(lang: str = Depends(i18n.get_lang)) -> dict[str, Any]:
+    return presets.payload(lang)
+
+
+def _preset_fail(res: dict[str, Any], lang: str) -> JSONResponse:
+    """Keep the full failure payload (steps/rollback) while using a normal HTTP status."""
+    code = res.get("error") or "failed"
+    status = 422 if code == "unknown_preset" else 409
+    detail = res.get("detail") or (
+        "Unknown preset" if lang == "en" else "فشل تطبيق النمط")
+    return JSONResponse(status_code=status, content={**res, "detail": detail})
+
+
+@app.post("/api/presets/{preset_id}/apply", dependencies=[Depends(require_token)])
+def presets_apply(preset_id: str, payload: dict[str, Any] | None = None,
+                  lang: str = Depends(i18n.get_lang)) -> Any:
+    p = payload or {}
+    res = presets.apply(preset_id, name=str(p.get("name") or "").strip() or None, lang=lang)
+    if not res.get("ok"):
+        return _preset_fail(res, lang)
+    return res
+
+
+@app.post("/api/presets/{preset_id}/stop", dependencies=[Depends(require_token)])
+def presets_stop(preset_id: str, lang: str = Depends(i18n.get_lang)) -> Any:
+    res = presets.stop(preset_id, lang=lang)
+    if not res.get("ok"):
+        return _preset_fail(res, lang)
+    return res
 
 
 @app.get("/api/advisor", dependencies=[Depends(require_token)])

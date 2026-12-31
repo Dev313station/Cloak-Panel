@@ -15,6 +15,7 @@ import { TracePage } from './pages/Trace'
 import { SessionPage } from './pages/Session'
 import { ServicesPage } from './pages/Services'
 import { CompatibilityPage } from './pages/Compatibility'
+import { PresetsPage } from './pages/Presets'
 import { AdvisorPage } from './pages/Advisor'
 import { UpdatesPage } from './pages/Updates'
 import { GuidePage } from './pages/Guide'
@@ -59,6 +60,7 @@ export function App() {
         <Route path="session" element={<SessionPage />} />
         <Route path="services" element={<ServicesPage />} />
         <Route path="compatibility" element={<CompatibilityPage />} />
+        <Route path="presets" element={<PresetsPage />} />
         <Route path="advisor" element={<AdvisorPage />} />
         <Route path="updates" element={<UpdatesPage />} />
         <Route path="guide" element={<GuidePage />} />

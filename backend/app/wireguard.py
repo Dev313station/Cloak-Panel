@@ -1,7 +1,9 @@
 """WireGuard inspection and lifecycle (never reveals keys)."""
 from __future__ import annotations
 
+import ipaddress
 import re
+import socket
 import time
 from pathlib import Path
 from typing import Any
@@ -9,7 +11,9 @@ from typing import Any
 from . import config, db, exec_safe, killswitch
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,30}$")
+_HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 _HANDSHAKE_FRESH = 180
+DEFAULT_ENDPOINT_PORT = 51820
 
 
 def _is_true(val: str) -> bool:
@@ -138,6 +142,92 @@ def status() -> dict[str, Any]:
     return {"available": True, "interfaces": ifaces, "active": bool(ifaces), "detail": ""}
 
 
+def _split_endpoint(raw: str) -> tuple[str, int | None]:
+    """Split an Endpoint value into (host, port).
+
+    Port is None when no port was given, and -1 when an explicit port is invalid.
+    """
+    text = (raw or "").strip()
+    if not text:
+        return "", None
+    if text.startswith("["):
+        host, sep, rest = text[1:].partition("]")
+        if not sep:
+            return "", None
+        if rest.startswith(":"):
+            port_s = rest[1:]
+            return host, (int(port_s) if port_s.isdigit() else -1)
+        return host, None
+    if text.count(":") == 1:
+        host, _, port_s = text.partition(":")
+        return host, (int(port_s) if port_s.isdigit() else -1)
+    return text, None
+
+
+def _resolve_host(host: str, port: int) -> list[str]:
+    if not host or "%" in host:
+        return []
+    try:
+        ipaddress.ip_address(host)
+        return [host]
+    except ValueError:
+        pass
+    if not _HOST_RE.match(host):
+        return []
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_DGRAM)
+    except OSError:
+        return []
+    out: list[str] = []
+    for info in infos:
+        addr = str(info[4][0]).split("%", 1)[0]
+        try:
+            ipaddress.ip_address(addr)
+        except ValueError:
+            continue
+        if addr not in out:
+            out.append(addr)
+    return out
+
+
+def endpoints_for(name: str) -> list[tuple[str, int]]:
+    """Resolved (ip, port) endpoint targets of one config for the kill-switch exemption."""
+    if not NAME_RE.match(name or ""):
+        return []
+    path = config.WG_DIR / f"{name}.conf"
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    meta = parse_config(text)
+    out: list[tuple[str, int]] = []
+    seen: set[tuple[str, int]] = set()
+    for raw in meta.get("endpoints", []):
+        host, port = _split_endpoint(raw)
+        if not host:
+            continue
+        if port is None:
+            port = DEFAULT_ENDPOINT_PORT
+        if not (1 <= port <= 65535):
+            continue
+        for ip in _resolve_host(host, port):
+            key = (ip, port)
+            if key not in seen:
+                seen.add(key)
+                out.append(key)
+    return out
+
+
+def _has_endpoint(name: str) -> bool:
+    if not NAME_RE.match(name or ""):
+        return False
+    try:
+        text = (config.WG_DIR / f"{name}.conf").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return bool(parse_config(text).get("endpoints"))
+
+
 def _anonsurf_active() -> bool:
     from . import anonymity
     return bool(anonymity.anonsurf_status().get("anonsurf"))
@@ -158,7 +248,14 @@ def up(name: str, use_killswitch: bool = True, lang: str = "ar") -> dict[str, An
         return {"ok": False, "detail": (err or out or "wg-quick up failed").strip()[:300]}
     ks: dict[str, Any] | None = None
     if use_killswitch:
-        ks = killswitch.apply(name)
+        targets = endpoints_for(name)
+        if not targets and _has_endpoint(name):
+            exec_safe.run(["wg-quick", "down", name], timeout=30)
+            return {"ok": False, "detail": (
+                "WireGuard endpoint could not be resolved to an IP — the kill-switch cannot exempt it, tunnel rolled back"
+                if en else
+                "تعذّر تحويل عنوان خادم WireGuard إلى IP — kill-switch لا يستطيع السماح به، تم إيقاف النفق")}
+        ks = killswitch.apply(name, allowed_targets=targets)
         if not ks.get("ok"):
             exec_safe.run(["wg-quick", "down", name], timeout=30)
             return {"ok": False, "detail": ("WireGuard started but kill-switch failed, rolled back: "

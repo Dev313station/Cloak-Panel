@@ -4,7 +4,7 @@ import { Panel } from '../components/Cards'
 import { useT } from '../i18n'
 
 const CHAPTERS: { title: string; body: string }[] = [
-  { title: 'الطبقات وكيف تترابط', body: 'اختر طبقة واحدة للإخفاء في كل مرة: WireGuard للـ VPN، أو AnonSurf/Tor. لا تشغّلهما معاً. الـ kill-switch يحمي نفق WireGuard، و DNS المشفّر يحمي الاستعلامات، وعشوائية MAC تخفي هوية الجهاز على الشبكة المحلية، والمتصفحات داخل firejail تعزل الشبكة عن التطبيق.' },
+  { title: 'الطبقات وكيف تترابط', body: 'اختر طبقة خروج واحدة: WireGuard أو AnonSurf/Tor — لا تشغّلهما معاً. بقية الطبقات (kill-switch، DNS المشفّر، عشوائية MAC، firejail) متوافقة مع أي منهما.' },
   { title: 'kill-switch لا يترك ثغرات', body: 'يضيف جدولاً باسم inet cloak_killswitch بسياسة output drop ويسمح فقط بـ loopback ونفق WireGuard و DHCP والشبكات المحلية والمختبر (aitools-lab, vboxnet, virbr, docker, podman). لا يمسّ أي جدول nftables آخر. عند تعطيله تُحذف الجداول ويعود الاتصال الطبيعي.' },
   { title: 'درجة «هل تم كشفي؟»', body: 'تسع فحوصات موزونة: طبقة الإخفاء (25)، DNS (15)، المسار الافتراضي (15)، IPv6 (10)، عشوائية MAC (15)، kill-switch (10)، تشفير swap (5)، تشفير القرص (5)، firejail (5). الفحص الخارجي اختياري ويرسل طلباً إلى ipinfo.io فقط عند الضغط.' },
   { title: 'محو الأثر يتطلب موافقة بشرية', body: 'سجلات النظام و journald لا تُمحى إلا بعد إصدار خطة (صالحة 30 دقيقة) ثم كتابة العبارة الحرفية CLEAN-SYSTEM-LOGS لكل جولة وفئة. كل جولة تحفظ لقطة قبل/بعد مع SHA-256 في /var/lib/cloak-panel/evidence كدليل على الاختبار. أدلة لوحة الرصد وبيانات اللوحتين محمية دائماً.' },

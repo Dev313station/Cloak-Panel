@@ -8,9 +8,11 @@ export const clearToken = (): void => localStorage.removeItem(TOKEN_KEY)
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  body?: unknown
+  constructor(status: number, message: string, body?: unknown) {
     super(message)
     this.status = status
+    this.body = body
   }
 }
 
@@ -32,13 +34,15 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     let detail = t('خطأ {status}', { status: res.status })
+    let body: unknown
     try {
-      const body = await res.json()
-      if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+      body = await res.json()
+      const b = body as { detail?: unknown } | null
+      if (b?.detail) detail = typeof b.detail === 'string' ? b.detail : JSON.stringify(b.detail)
     } catch {
       /* ignore */
     }
-    throw new ApiError(res.status, detail)
+    throw new ApiError(res.status, detail, body)
   }
   return (await res.json()) as T
 }

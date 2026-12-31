@@ -29,6 +29,7 @@ in-app toggle, loopback-only API, no telemetry.
 | Post-session verification | Re-scans residue after a session or a cleaning run | — |
 | Services / Updates | Fixed allow-list `systemctl` start/stop/restart and read-only update watch | `systemctl`, `apt` |
 | Compatibility | One card per layer (how it works, live state, compatible/conflicts), a compatibility matrix, and active conflicts with confirmed fix buttons (`/api/compatibility`) | — |
+| Presets | One-click vetted combinations of compatible layers (trusted tunnel, Tor cloak, emergency hardening, no-trace session) with live status, conflict stopping, full rollback and audit (`/api/presets`) | — |
 
 ## Architecture
 
@@ -42,7 +43,7 @@ in-app toggle, loopback-only API, no telemetry.
   - Token lives in `/etc/cloak-panel/token` (mode 600, root only).
 - **Frontend** — React 18 + TypeScript + Vite 6 + Tailwind v4 + TanStack Query.
   Pages: Overview, WireGuard, Anonymity, Identity, DNS, Browsers, Exposure,
-  Trace, Session, Services, Compatibility, Advisor, Updates, Guide. Arabic default,
+  Trace, Session, Services, Compatibility, Presets, Advisor, Updates, Guide. Arabic default,
   English toggle (`localStorage.cp_lang`, `localStorage.cp_token`).
 - **Storage** — `/var/lib/cloak-panel/panel.db` (audit hash chain, approvals,
   evidence rows), `/var/lib/cloak-panel/evidence/<run_id>/`, session workspaces
@@ -75,12 +76,21 @@ to the hash-chained audit log.
 
 - **Kill-switch** affects only its own `inet cloak_killswitch` table, exempts
   `lo`, the WireGuard interface (the first `/etc/wireguard/*.conf` is used
-  when no tunnel is active; optional `iface` in the request body), DHCP, and
-  the lab interfaces/CIDRs (`aitools-lab`, `vboxnet`, `virbr`, `docker`,
-  `podman`, `10.90.0.0/24`, `192.168.56.0/24`). It can be enabled without an
-  active tunnel (fail-closed: all other outbound traffic is blocked), and
-  bringing a tunnel down does **not** remove it — disable it manually or via
-  the AnonSurf switch flow.
+  when no tunnel is active; optional `iface` in the request body), DHCP, the
+  tunnel's own endpoint (`daddr <ip> udp dport <port>`, resolved from the
+  WireGuard config), and the lab interfaces/CIDRs (`aitools-lab`, `vboxnet`,
+  `virbr`, `docker`, `podman`, `10.90.0.0/24`, `192.168.56.0/24`). It can be
+  enabled without an active tunnel (fail-closed: all other outbound traffic is
+  blocked), and bringing a tunnel down does **not** remove it — disable it
+  manually or via the AnonSurf switch flow.
+- **Presets and the shared layer lock:** every preset (apply/stop) and every
+  direct layer action (WireGuard, kill-switch, AnonSurf, encrypted DNS, session,
+  allow-listed services) takes one process-wide exclusive lock, so a preset can
+  never interleave with a manual toggle; the second caller gets `409`. A preset
+  stops its conflicting layers first, applies its own in order, verifies the
+  result, and on any failure restores the previous state (tunnel, kill-switch
+  binding, encrypted DNS, AnonSurf) — the failure response still carries the
+  full step and rollback lists. Presets are device-wide, not lab-only.
 - **Mutual exclusion:** AnonSurf cannot start while WireGuard is up (and vice
   versa), nor while the kill-switch or encrypted DNS (`dnscrypt-proxy`) is
   active; the backend still refuses (`409` with `conflict`/`killswitch`/
@@ -89,7 +99,9 @@ to the hash-chained audit log.
   The Compatibility tab (`/api/compatibility`) shows live states, the matrix
   and active conflicts with confirmed one-click fixes.
 - **WireGuard:** private keys and preshared keys are never returned by the API.
-  If the kill-switch fails after `wg-quick up`, the tunnel is rolled back.
+  If the kill-switch fails after `wg-quick up`, the tunnel is rolled back; if
+  the config has an endpoint but it cannot be resolved to an IP, the tunnel is
+  brought back down instead of leaving it silently blocked by the kill-switch.
 - **Browsers** are never launched by the API — the panel only previews the
   command.
 - **DNS** writes a backup (`/var/lib/cloak-panel/resolv.conf.bak`) before
@@ -148,6 +160,16 @@ Upgrading is always manual: `git pull`, then phases `70`, `80`, `90`.
 - Endpoints: `GET /api/notifications` (`{unread, items}`),
   `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`.
   The bell in the header polls every 15s and shows a toast for new alerts.
+
+## Presets
+
+`GET /api/presets` returns the four built-in presets with a live status
+(`active`, `partial`, `ready`, `blocked`). `POST /api/presets/{id}/apply`
+(optional body `{"name": "<wireguard-config>"}`) and `POST
+/api/presets/{id}/stop` mutate layers, are token-protected, audited
+(`presets.apply` / `presets.stop`) and hold the shared layer lock. A preview of
+what will be stopped/started is shown before confirming. Presets are device-wide
+— stop the layers yourself before working in a lab.
 
 ## Development
 
