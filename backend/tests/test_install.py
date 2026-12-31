@@ -307,6 +307,33 @@ def test_verify_checks_ownership_and_modes():
     assert 'okf "/opt/cloak-panel root-owned and not group/other writable" opt_owned' in text
 
 
+def test_verify_opt_owned_ignores_symlinks(tmp_path):
+    """venv symlinks (bin/python, lib64) have lstat mode 0777 and are not a bug."""
+    text = (INSTALL / "90-verify.sh").read_text(encoding="utf-8")
+    line = next(ln for ln in text.splitlines() if "-perm /022" in ln)
+    assert "! -type l" in line
+
+    root = tmp_path / "opt"
+    root.mkdir()
+    os.chmod(root, 0o755)  # the check is about the tree, not the test umask
+    regular = root / "file"
+    regular.write_text("x", encoding="utf-8")
+    os.chmod(regular, 0o644)
+    (root / "link").symlink_to("file")
+
+    def offenders(path: Path) -> str:
+        cp = subprocess.run(
+            ["find", str(path), "-perm", "/022", "!", "-type", "l", "-print", "-quit"],
+            capture_output=True, text=True, check=False,
+        )
+        assert cp.returncode == 0, cp.stderr
+        return cp.stdout.strip()
+
+    assert offenders(root) == ""
+    os.chmod(regular, 0o664)
+    assert offenders(root) == str(regular)
+
+
 def test_deploy_ownership_and_token_handling():
     p70 = (INSTALL / "70-backend.sh").read_text(encoding="utf-8")
     p80 = (INSTALL / "80-api-ui.sh").read_text(encoding="utf-8")

@@ -46,7 +46,8 @@ opt_owned() {
   [ "$(stat -c '%U' "$OPT_DIR")" = root ] || return 1
   [ "$(stat -c '%U' "$OPT_DIR/backend/app/main.py")" = root ] || return 1
   [ "$(stat -c '%U' "$OPT_DIR/frontend/dist/index.html")" = root ] || return 1
-  [ -z "$(find "$OPT_DIR" -perm /022 -print -quit 2>/dev/null)" ] || return 1
+  # Symlinks carry mode 0777 by design (venv python/lib64 links): skip them.
+  [ -z "$(find "$OPT_DIR" -perm /022 ! -type l -print -quit 2>/dev/null)" ] || return 1
 }
 
 if [ -z "$TOK" ] || ! [[ "$TOK" =~ ^[A-Za-z0-9_-]{20,}$ ]]; then
